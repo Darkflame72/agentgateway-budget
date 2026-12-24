@@ -12,7 +12,7 @@ services:
       MOCK_OIDC_PUBLIC_URL: http://localhost:9002
 
   harness-db:
-    image: postgres:17
+    image: postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
     environment:
       POSTGRES_DB: budget_harness
       POSTGRES_USER: harness
