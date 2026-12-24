@@ -70,7 +70,10 @@ export function OverviewPage() {
     const start = new Date();
     start.setDate(1);
     start.setHours(0, 0, 0, 0);
-    const params = new URLSearchParams({ start: start.toISOString(), end: new Date().toISOString() });
+    const params = new URLSearchParams({
+      start: start.toISOString(),
+      end: new Date().toISOString(),
+    });
     return params.toString();
   }, []);
   const summaryPath = useMemo(() => `/api/usage/summary?${monthRange}`, [monthRange]);
@@ -264,51 +267,160 @@ export function OverviewPage() {
   );
 }
 
-type TeamAllocations = { id: string; name: string; monthly_cap_minor: number; allocated_minor: number; members: { subject: string; email: string | null; display_name: string | null; baseline_minor: number; allocated_minor: number | null }[] };
+type TeamAllocations = {
+  id: string;
+  name: string;
+  monthly_cap_minor: number;
+  allocated_minor: number;
+  members: {
+    subject: string;
+    email: string | null;
+    display_name: string | null;
+    baseline_minor: number;
+    allocated_minor: number | null;
+  }[];
+};
 
 export function AllocationsPage() {
   const user = useSession()!;
-  const team = useRemote<TeamAllocations>(user.group_id ? `/api/groups/${encodeURIComponent(user.group_id)}/allocations` : "");
+  const team = useRemote<TeamAllocations>(
+    user.group_id ? `/api/groups/${encodeURIComponent(user.group_id)}/allocations` : "",
+  );
   const budget = useRemote<Budget>("/api/budget");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const members = team.data?.members ?? [];
-  const effective = (member: TeamAllocations["members"][number]) => member.allocated_minor ?? member.baseline_minor;
+  const effective = (member: TeamAllocations["members"][number]) =>
+    member.allocated_minor ?? member.baseline_minor;
   const allocated = members.reduce((sum, member) => sum + effective(member), 0);
   async function save(member: TeamAllocations["members"][number]) {
     const amount = Math.round(Number(drafts[member.subject]) * 100);
     if (!Number.isFinite(amount) || amount < 0) return;
-    setBusy(member.subject); setMessage(null);
+    setBusy(member.subject);
+    setMessage(null);
     try {
-      await api(`/api/groups/${encodeURIComponent(team.data!.id)}/allocations/${encodeURIComponent(member.subject)}`, { method: "PUT", body: JSON.stringify({ monthly_cap_minor: amount }) });
-      setDrafts((current) => { const next = { ...current }; delete next[member.subject]; return next; });
-      setMessage("Allocation saved."); team.refresh();
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not save allocation."); }
-    finally { setBusy(null); }
+      await api(
+        `/api/groups/${encodeURIComponent(team.data!.id)}/allocations/${encodeURIComponent(member.subject)}`,
+        { method: "PUT", body: JSON.stringify({ monthly_cap_minor: amount }) },
+      );
+      setDrafts((current) => {
+        const next = { ...current };
+        delete next[member.subject];
+        return next;
+      });
+      setMessage("Allocation saved.");
+      team.refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not save allocation.");
+    } finally {
+      setBusy(null);
+    }
   }
-  return <RoleGuard allow={["manager"]}><PageHeading title="Team budget" description="Distribute the monthly team budget across your people." />
-    {team.loading ? <LoadingBlock label="Loading team budget…" /> : team.error ? <ErrorBlock message={team.error} onRetry={team.refresh} /> : team.data ? <>
-      <Panel><SectionHeading title={team.data.name} detail="The administrator sets this team budget. Your allocations must fit inside it." />
-        <div className="budget-amount">{formatMinor(allocated, budget.data?.currency ?? "USD")} <span>allocated of {formatMinor(team.data.monthly_cap_minor, budget.data?.currency ?? "USD")}</span></div>
-        <div className="table-wrap"><table><thead><tr><th>Person</th><th>Current allocation</th><th>New monthly allocation</th><th></th></tr></thead><tbody>
-          {members.map((member) => { const value = drafts[member.subject] ?? (effective(member) / 100).toFixed(2); const changed = Math.round(Number(value) * 100) !== effective(member); return <tr key={member.subject}><td>{member.display_name || member.email || member.subject}</td><td>{formatMinor(effective(member), budget.data?.currency ?? "USD")}</td><td><label className="sr-only" htmlFor={`allocation-${member.subject}`}>Monthly allocation for {member.display_name || member.subject}</label><input id={`allocation-${member.subject}`} type="number" min="0" step="0.01" value={value} onChange={(event) => setDrafts((current) => ({ ...current, [member.subject]: event.target.value }))} /></td><td><button className="button button--primary" disabled={!changed || busy === member.subject} onClick={() => void save(member)}>Save</button></td></tr>; })}
-        </tbody></table></div>{message && <p role="status">{message}</p>}
-      </Panel>
-    </> : <EmptyBlock title="No team assigned" detail="Ask an administrator to add you to a team." Icon={Users} />}</RoleGuard>;
+  return (
+    <RoleGuard allow={["manager"]}>
+      <PageHeading
+        title="Team budget"
+        description="Distribute the monthly team budget across your people."
+      />
+      {team.loading ? (
+        <LoadingBlock label="Loading team budget…" />
+      ) : team.error ? (
+        <ErrorBlock message={team.error} onRetry={team.refresh} />
+      ) : team.data ? (
+        <>
+          <Panel>
+            <SectionHeading
+              title={team.data.name}
+              detail="The administrator sets this team budget. Your allocations must fit inside it."
+            />
+            <div className="budget-amount">
+              {formatMinor(allocated, budget.data?.currency ?? "USD")}{" "}
+              <span>
+                allocated of{" "}
+                {formatMinor(team.data.monthly_cap_minor, budget.data?.currency ?? "USD")}
+              </span>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Person</th>
+                    <th>Current allocation</th>
+                    <th>New monthly allocation</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {members.map((member) => {
+                    const value = drafts[member.subject] ?? (effective(member) / 100).toFixed(2);
+                    const changed = Math.round(Number(value) * 100) !== effective(member);
+                    return (
+                      <tr key={member.subject}>
+                        <td>{member.display_name || member.email || member.subject}</td>
+                        <td>{formatMinor(effective(member), budget.data?.currency ?? "USD")}</td>
+                        <td>
+                          <label className="sr-only" htmlFor={`allocation-${member.subject}`}>
+                            Monthly allocation for {member.display_name || member.subject}
+                          </label>
+                          <input
+                            id={`allocation-${member.subject}`}
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={value}
+                            onChange={(event) =>
+                              setDrafts((current) => ({
+                                ...current,
+                                [member.subject]: event.target.value,
+                              }))
+                            }
+                          />
+                        </td>
+                        <td>
+                          <button
+                            className="button button--primary"
+                            disabled={!changed || busy === member.subject}
+                            onClick={() => void save(member)}
+                          >
+                            Save
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {message && <p role="status">{message}</p>}
+          </Panel>
+        </>
+      ) : (
+        <EmptyBlock
+          title="No team assigned"
+          detail="Ask an administrator to add you to a team."
+          Icon={Users}
+        />
+      )}
+    </RoleGuard>
+  );
 }
 
 export function UsagePage() {
   const user = useSession()!;
   const [range, setRange] = useState<RangeDays>(30);
   const [harness, setHarness] = useState("");
-  const [provider, setProvider] = useState(() => new URLSearchParams(window.location.search).get("provider") ?? "");
-  const [selectedModel, setSelectedModel] = useState<{ provider: string; model: string } | null>(() => {
-    const query = new URLSearchParams(window.location.search);
-    const model = query.get("model");
-    const selectedProvider = query.get("provider");
-    return model && selectedProvider ? { provider: selectedProvider, model } : null;
-  });
+  const [provider, setProvider] = useState(
+    () => new URLSearchParams(window.location.search).get("provider") ?? "",
+  );
+  const [selectedModel, setSelectedModel] = useState<{ provider: string; model: string } | null>(
+    () => {
+      const query = new URLSearchParams(window.location.search);
+      const model = query.get("model");
+      const selectedProvider = query.get("provider");
+      return model && selectedProvider ? { provider: selectedProvider, model } : null;
+    },
+  );
   const personalUsagePath = useMemo(
     () => withRange(`/api/users/${encodeURIComponent(user.subject)}/usage`, range),
     [user.subject, range],
@@ -316,34 +428,63 @@ export function UsagePage() {
   const rawUsage = useRemote<DailyUsage[]>(personalUsagePath);
   const budget = useRemote<Budget>("/api/budget");
   const allRows = rawUsage.data ?? [];
-  const usageRows = allRows.filter((row) => (!harness || row.harness === harness) && (!provider || row.provider === provider));
-  const seriesRows: UsageBucket[] = usageRows.map((row) => ({ ...row, bucket: `${row.day}T00:00:00Z` }));
+  const usageRows = allRows.filter(
+    (row) => (!harness || row.harness === harness) && (!provider || row.provider === provider),
+  );
+  const seriesRows: UsageBucket[] = usageRows.map((row) => ({
+    ...row,
+    bucket: `${row.day}T00:00:00Z`,
+  }));
   const daily = useMemo(() => aggregateDays(seriesRows), [rawUsage.data, harness, provider]);
   const currency = budget.data?.currency ?? "USD";
   const providers = unique(allRows.map((item) => item.provider));
   const harnesses = unique(allRows.map((row) => row.harness));
-  const totals = usageRows.reduce((acc, row) => ({
-    spent_minor: acc.spent_minor + row.spent_minor,
-    event_count: acc.event_count + row.event_count,
-    input_tokens: acc.input_tokens + row.input_tokens,
-    output_tokens: acc.output_tokens + row.output_tokens,
-  }), { spent_minor: 0, event_count: 0, input_tokens: 0, output_tokens: 0 });
-  const models = [...usageRows.reduce((map, row) => {
-    const key = `${row.provider}:${row.model}`;
-    const item = map.get(key) ?? { provider: row.provider, model: row.model, spent_minor: 0, event_count: 0, input_tokens: 0, uncached_input_tokens: 0, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 0 };
-    item.spent_minor += row.spent_minor;
-    item.event_count += row.event_count;
-    item.input_tokens += row.input_tokens;
-    item.uncached_input_tokens += row.input_tokens - row.cached_input_tokens - row.cache_write_input_tokens;
-    item.cached_input_tokens += row.cached_input_tokens;
-    item.cache_write_input_tokens += row.cache_write_input_tokens;
-    item.output_tokens += row.output_tokens;
-    map.set(key, item);
-    return map;
-  }, new Map<string, ModelUsage>()).values()].sort((a, b) => b.spent_minor - a.spent_minor);
-  const harnessTotals = usageRows.reduce((map, row) => map.set(row.harness, (map.get(row.harness) ?? 0) + row.spent_minor), new Map<string, number>());
+  const totals = usageRows.reduce(
+    (acc, row) => ({
+      spent_minor: acc.spent_minor + row.spent_minor,
+      event_count: acc.event_count + row.event_count,
+      input_tokens: acc.input_tokens + row.input_tokens,
+      output_tokens: acc.output_tokens + row.output_tokens,
+    }),
+    { spent_minor: 0, event_count: 0, input_tokens: 0, output_tokens: 0 },
+  );
+  const models = [
+    ...usageRows
+      .reduce((map, row) => {
+        const key = `${row.provider}:${row.model}`;
+        const item = map.get(key) ?? {
+          provider: row.provider,
+          model: row.model,
+          spent_minor: 0,
+          event_count: 0,
+          input_tokens: 0,
+          uncached_input_tokens: 0,
+          cached_input_tokens: 0,
+          cache_write_input_tokens: 0,
+          output_tokens: 0,
+        };
+        item.spent_minor += row.spent_minor;
+        item.event_count += row.event_count;
+        item.input_tokens += row.input_tokens;
+        item.uncached_input_tokens +=
+          row.input_tokens - row.cached_input_tokens - row.cache_write_input_tokens;
+        item.cached_input_tokens += row.cached_input_tokens;
+        item.cache_write_input_tokens += row.cache_write_input_tokens;
+        item.output_tokens += row.output_tokens;
+        map.set(key, item);
+        return map;
+      }, new Map<string, ModelUsage>())
+      .values(),
+  ].sort((a, b) => b.spent_minor - a.spent_minor);
+  const harnessTotals = usageRows.reduce(
+    (map, row) => map.set(row.harness, (map.get(row.harness) ?? 0) + row.spent_minor),
+    new Map<string, number>(),
+  );
   const selectedModelRows = selectedModel
-    ? usageRows.filter((row) => row.provider === selectedModel.provider && row.model === selectedModel.model)
+    ? usageRows
+        .filter(
+          (row) => row.provider === selectedModel.provider && row.model === selectedModel.model,
+        )
         .sort((a, b) => b.day.localeCompare(a.day) || a.harness.localeCompare(b.harness))
     : [];
 
@@ -394,9 +535,7 @@ export function UsagePage() {
             Clear filters
           </button>
         )}
-        <span className="filter-scope">
-          Personal scope
-        </span>
+        <span className="filter-scope">Personal scope</span>
       </div>
       <div className="metrics-grid usage-metrics">
         <MetricCard
@@ -418,9 +557,7 @@ export function UsagePage() {
         <MetricCard
           Icon={Layers3}
           label="Token usage"
-          value={
-            rawUsage.data ? formatCount(totals.input_tokens + totals.output_tokens) : "—"
-          }
+          value={rawUsage.data ? formatCount(totals.input_tokens + totals.output_tokens) : "—"}
           detail={`${formatCount(totals.input_tokens)} input · ${formatCount(totals.output_tokens)} output`}
           loading={rawUsage.loading}
           error={rawUsage.error}
@@ -436,7 +573,10 @@ export function UsagePage() {
       </div>
       <section className="content-grid analytics-grid">
         <Panel className="trend-panel analytics-trend">
-          <SectionHeading title="Daily reported request cost" detail="Reported in configured currency minor units" />
+          <SectionHeading
+            title="Daily reported request cost"
+            detail="Reported in configured currency minor units"
+          />
           {rawUsage.loading ? (
             <LoadingBlock label="Loading usage trend…" />
           ) : rawUsage.error ? (
@@ -471,12 +611,42 @@ export function UsagePage() {
         </Panel>
       </section>
       {selectedModel && selectedModelRows.length > 0 && (
-        <ModelUsageBreakdown model={selectedModel} rows={selectedModelRows} currency={currency} onClose={() => setSelectedModel(null)} />
+        <ModelUsageBreakdown
+          model={selectedModel}
+          rows={selectedModelRows}
+          currency={currency}
+          onClose={() => setSelectedModel(null)}
+        />
       )}
-      <HarnessBreakdown items={[...harnessTotals].map(([name, spent_minor]) => ({ harness: name, spent_minor }))} currency={currency} loading={rawUsage.loading} error={rawUsage.error} />
+      <HarnessBreakdown
+        items={[...harnessTotals].map(([name, spent_minor]) => ({ harness: name, spent_minor }))}
+        currency={currency}
+        loading={rawUsage.loading}
+        error={rawUsage.error}
+      />
       <Panel className="table-panel">
-        <SectionHeading title="Provider and model details" detail="Your personal usage for the selected period" />
-        {rawUsage.loading ? <LoadingBlock label="Loading model details…" /> : rawUsage.error ? <ErrorBlock message={rawUsage.error} onRetry={rawUsage.refresh} /> : models.length ? <ModelTable items={models} currency={currency} selectedModel={selectedModel} onSelect={setSelectedModel} /> : <EmptyBlock title="No model details yet" detail="There are no completed requests in this period." Icon={Bot} />}
+        <SectionHeading
+          title="Provider and model details"
+          detail="Your personal usage for the selected period"
+        />
+        {rawUsage.loading ? (
+          <LoadingBlock label="Loading model details…" />
+        ) : rawUsage.error ? (
+          <ErrorBlock message={rawUsage.error} onRetry={rawUsage.refresh} />
+        ) : models.length ? (
+          <ModelTable
+            items={models}
+            currency={currency}
+            selectedModel={selectedModel}
+            onSelect={setSelectedModel}
+          />
+        ) : (
+          <EmptyBlock
+            title="No model details yet"
+            detail="There are no completed requests in this period."
+            Icon={Bot}
+          />
+        )}
       </Panel>
     </>
   );
@@ -485,25 +655,66 @@ export function UsagePage() {
 export function TeamUsagePage() {
   const [range, setRange] = useState<RangeDays>(30);
   const summaryPath = useMemo(() => withRange("/api/usage/summary", range), [range]);
-  const seriesPath = useMemo(() => withRange("/api/usage/timeseries", range, "bucket=day"), [range]);
+  const seriesPath = useMemo(
+    () => withRange("/api/usage/timeseries", range, "bucket=day"),
+    [range],
+  );
   const summary = useRemote<UsageSummary>(summaryPath);
   const series = useRemote<UsageBucket[]>(seriesPath);
   const currency = summary.data?.currency ?? "USD";
   const harnessTotals = useMemo(() => {
     const totals = new Map<string, number>();
-    for (const row of series.data ?? []) totals.set(row.harness, (totals.get(row.harness) ?? 0) + row.spent_minor);
+    for (const row of series.data ?? [])
+      totals.set(row.harness, (totals.get(row.harness) ?? 0) + row.spent_minor);
     return [...totals].map(([harness, spent_minor]) => ({ harness, spent_minor }));
   }, [series.data]);
   return (
     <RoleGuard allow={["manager", "admin"]}>
-  <PageHeading title="Team usage" description="Compare reported AI request costs and model usage across people, agents, applications, and harnesses." right={<RangeSelect value={range} onChange={setRange} />} />
+      <PageHeading
+        title="Team usage"
+        description="Compare reported AI request costs and model usage across people, agents, applications, and harnesses."
+        right={<RangeSelect value={range} onChange={setRange} />}
+      />
       <div className="metrics-grid usage-metrics">
-        <MetricCard Icon={Banknote} label="Team request cost" value={summary.data ? formatMinor(summary.data.spent_minor, currency) : "—"} detail="Reported for selected period" loading={summary.loading} error={summary.error} />
-        <MetricCard Icon={Activity} label="Requests" value={summary.data ? formatCount(summary.data.event_count) : "—"} detail="Completed requests" loading={summary.loading} error={summary.error} />
-        <MetricCard Icon={Bot} label="Bots" value={summary.data ? formatCount(summary.data.agent_count) : "—"} detail="Agent identities with usage" loading={summary.loading} error={summary.error} />
-        <MetricCard Icon={Users} label="People" value={summary.data ? formatCount(summary.data.user_count) : "—"} detail="People with usage" loading={summary.loading} error={summary.error} />
+        <MetricCard
+          Icon={Banknote}
+          label="Team request cost"
+          value={summary.data ? formatMinor(summary.data.spent_minor, currency) : "—"}
+          detail="Reported for selected period"
+          loading={summary.loading}
+          error={summary.error}
+        />
+        <MetricCard
+          Icon={Activity}
+          label="Requests"
+          value={summary.data ? formatCount(summary.data.event_count) : "—"}
+          detail="Completed requests"
+          loading={summary.loading}
+          error={summary.error}
+        />
+        <MetricCard
+          Icon={Bot}
+          label="Bots"
+          value={summary.data ? formatCount(summary.data.agent_count) : "—"}
+          detail="Agent identities with usage"
+          loading={summary.loading}
+          error={summary.error}
+        />
+        <MetricCard
+          Icon={Users}
+          label="People"
+          value={summary.data ? formatCount(summary.data.user_count) : "—"}
+          detail="People with usage"
+          loading={summary.loading}
+          error={summary.error}
+        />
       </div>
-      <HarnessBreakdown items={harnessTotals} currency={currency} loading={series.loading} error={series.error} />
+      <HarnessBreakdown
+        items={harnessTotals}
+        currency={currency}
+        loading={series.loading}
+        error={series.error}
+      />
       <TeamUsage key={range} range={range} filterQuery="" currency={currency} />
     </RoleGuard>
   );
@@ -547,8 +758,25 @@ function TeamUsage({
         }
       />
       <div className="identity-tabs" role="tablist" aria-label="Team identity category">
-        {([["human", "People"], ["agent", "Bots"], ["application", "Applications"]] as const).map(([value, label]) => (
-          <button key={value} role="tab" aria-selected={category === value} className={category === value ? "is-active" : ""} onClick={() => { setCategory(value); setOffset(0); }}>{label}</button>
+        {(
+          [
+            ["human", "People"],
+            ["agent", "Bots"],
+            ["application", "Applications"],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            role="tab"
+            aria-selected={category === value}
+            className={category === value ? "is-active" : ""}
+            onClick={() => {
+              setCategory(value);
+              setOffset(0);
+            }}
+          >
+            {label}
+          </button>
         ))}
       </div>
       {users.loading ? (
@@ -885,13 +1113,88 @@ export function AdminWorkloadsPage() {
 
 export function AuditPage() {
   const [offset, setOffset] = useState(0);
-  const audit = useRemote<{ items: { id: number; actor_subject: string; action: string; entity_type: string; entity_id: string; before_state: unknown; after_state: unknown; occurred_at: string }[]; total: number; has_more: boolean }>(`/api/audit-events?limit=50&offset=${offset}`);
-  return <RoleGuard allow={["admin"]}><PageHeading title="Audit history" description="Recorded changes to organisation budgets, membership, roles, and identities." /><AdminTabs />
-    {audit.loading ? <LoadingBlock /> : audit.error ? <ErrorBlock message={audit.error} onRetry={audit.refresh} /> :
-      <Panel><div className="table-wrap"><table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Entity</th><th>Before</th><th>After</th></tr></thead><tbody>
-        {(audit.data?.items ?? []).map((item) => <tr key={item.id}><td>{shortDate(item.occurred_at)}</td><td>{item.actor_subject}</td><td>{item.action}</td><td>{item.entity_type}: {item.entity_id}</td><td><code>{JSON.stringify(item.before_state)}</code></td><td><code>{JSON.stringify(item.after_state)}</code></td></tr>)}
-      </tbody></table></div><div className="pagination"><span>{audit.data?.total ?? 0} recorded changes</span><div><button className="button button--quiet" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>Previous</button><button className="button button--quiet" disabled={!audit.data?.has_more} onClick={() => setOffset(offset + 50)}>Next</button></div></div></Panel>}
-  </RoleGuard>;
+  const audit = useRemote<{
+    items: {
+      id: number;
+      actor_subject: string;
+      action: string;
+      entity_type: string;
+      entity_id: string;
+      before_state: unknown;
+      after_state: unknown;
+      occurred_at: string;
+    }[];
+    total: number;
+    has_more: boolean;
+  }>(`/api/audit-events?limit=50&offset=${offset}`);
+  return (
+    <RoleGuard allow={["admin"]}>
+      <PageHeading
+        title="Audit history"
+        description="Recorded changes to organisation budgets, membership, roles, and identities."
+      />
+      <AdminTabs />
+      {audit.loading ? (
+        <LoadingBlock />
+      ) : audit.error ? (
+        <ErrorBlock message={audit.error} onRetry={audit.refresh} />
+      ) : (
+        <Panel>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Actor</th>
+                  <th>Action</th>
+                  <th>Entity</th>
+                  <th>Before</th>
+                  <th>After</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(audit.data?.items ?? []).map((item) => (
+                  <tr key={item.id}>
+                    <td>{shortDate(item.occurred_at)}</td>
+                    <td>{item.actor_subject}</td>
+                    <td>{item.action}</td>
+                    <td>
+                      {item.entity_type}: {item.entity_id}
+                    </td>
+                    <td>
+                      <code>{JSON.stringify(item.before_state)}</code>
+                    </td>
+                    <td>
+                      <code>{JSON.stringify(item.after_state)}</code>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="pagination">
+            <span>{audit.data?.total ?? 0} recorded changes</span>
+            <div>
+              <button
+                className="button button--quiet"
+                disabled={offset === 0}
+                onClick={() => setOffset(Math.max(0, offset - 50))}
+              >
+                Previous
+              </button>
+              <button
+                className="button button--quiet"
+                disabled={!audit.data?.has_more}
+                onClick={() => setOffset(offset + 50)}
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        </Panel>
+      )}
+    </RoleGuard>
+  );
 }
 
 function AdminSection({ section }: { section: "home" | "users" | "groups" | "workloads" }) {
@@ -1710,9 +2013,8 @@ function BudgetCard({
     ? new Date(Number(budget.month.slice(0, 4)), Number(budget.month.slice(5, 7)), 0).getDate()
     : new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
   const dayOfMonth = Math.min(new Date().getDate(), daysInMonth);
-  const projected = budget && dayOfMonth > 0
-    ? Math.round((budget.user_spent_minor / dayOfMonth) * daysInMonth)
-    : 0;
+  const projected =
+    budget && dayOfMonth > 0 ? Math.round((budget.user_spent_minor / dayOfMonth) * daysInMonth) : 0;
   const projectedPercent = budget?.user_limit_minor
     ? Math.round((projected / budget.user_limit_minor) * 100)
     : 0;
@@ -1955,8 +2257,21 @@ function BudgetTrajectory({
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={points} margin={{ top: 10, right: 14, left: -13, bottom: 0 }}>
           <CartesianGrid vertical={false} stroke="#e9edf4" strokeDasharray="3 5" />
-          <XAxis dataKey="date" tickFormatter={axisDate} tickLine={false} axisLine={false} tick={{ fill: "#8791a6", fontSize: 11 }} minTickGap={35} />
-          <YAxis tickFormatter={(value: number) => formatMinor(value, currency)} tickLine={false} axisLine={false} tick={{ fill: "#8791a6", fontSize: 11 }} width={82} />
+          <XAxis
+            dataKey="date"
+            tickFormatter={axisDate}
+            tickLine={false}
+            axisLine={false}
+            tick={{ fill: "#8791a6", fontSize: 11 }}
+            minTickGap={35}
+          />
+          <YAxis
+            tickFormatter={(value: number) => formatMinor(value, currency)}
+            tickLine={false}
+            axisLine={false}
+            tick={{ fill: "#8791a6", fontSize: 11 }}
+            width={82}
+          />
           <Tooltip
             labelFormatter={(label) => fullDate(String(label))}
             formatter={(value, name) => {
@@ -1971,9 +2286,34 @@ function BudgetTrajectory({
               ];
             }}
           />
-          <Area type="monotone" dataKey="actual" name="Actual spend" stroke="#5267e8" strokeWidth={2.5} fill="#5267e82b" connectNulls={false} />
-          <Line type="monotone" dataKey="projection" name="Projected spend" stroke="#18a889" strokeWidth={2} strokeDasharray="6 5" dot={false} connectNulls />
-          <Line type="linear" dataKey="budget" name="Monthly budget" stroke="#e39c35" strokeWidth={2} strokeDasharray="4 4" dot={false} />
+          <Area
+            type="monotone"
+            dataKey="actual"
+            name="Actual spend"
+            stroke="#5267e8"
+            strokeWidth={2.5}
+            fill="#5267e82b"
+            connectNulls={false}
+          />
+          <Line
+            type="monotone"
+            dataKey="projection"
+            name="Projected spend"
+            stroke="#18a889"
+            strokeWidth={2}
+            strokeDasharray="6 5"
+            dot={false}
+            connectNulls
+          />
+          <Line
+            type="linear"
+            dataKey="budget"
+            name="Monthly budget"
+            stroke="#e39c35"
+            strokeWidth={2}
+            strokeDasharray="4 4"
+            dot={false}
+          />
         </AreaChart>
       </ResponsiveContainer>
     </div>
@@ -1994,18 +2334,34 @@ function HarnessBreakdown({
   const max = Math.max(1, ...items.map((item) => item.spent_minor));
   return (
     <Panel className="harness-panel">
-      <SectionHeading title="Spend by harness" detail="Compare spend across the tools making requests" />
-      {loading ? <LoadingBlock label="Loading harness usage…" /> : error ? <ErrorBlock message={error} /> : items.length ? (
+      <SectionHeading
+        title="Spend by harness"
+        detail="Compare spend across the tools making requests"
+      />
+      {loading ? (
+        <LoadingBlock label="Loading harness usage…" />
+      ) : error ? (
+        <ErrorBlock message={error} />
+      ) : items.length ? (
         <div className="harness-list">
-          {items.sort((a, b) => b.spent_minor - a.spent_minor).map((item) => (
-            <div className="harness-row" key={item.harness}>
-              <strong>{item.harness}</strong>
-              <span className="harness-track"><i style={{ width: `${(item.spent_minor / max) * 100}%` }} /></span>
-              <span>{formatMinor(item.spent_minor, currency)}</span>
-            </div>
-          ))}
+          {items
+            .sort((a, b) => b.spent_minor - a.spent_minor)
+            .map((item) => (
+              <div className="harness-row" key={item.harness}>
+                <strong>{item.harness}</strong>
+                <span className="harness-track">
+                  <i style={{ width: `${(item.spent_minor / max) * 100}%` }} />
+                </span>
+                <span>{formatMinor(item.spent_minor, currency)}</span>
+              </div>
+            ))}
         </div>
-      ) : <EmptyBlock title="No harness usage yet" detail="Harness spend will appear after completed requests." />}
+      ) : (
+        <EmptyBlock
+          title="No harness usage yet"
+          detail="Harness spend will appear after completed requests."
+        />
+      )}
     </Panel>
   );
 }
@@ -2097,7 +2453,10 @@ function ModelTable({
                   <span>
                     <button
                       className="model-select"
-                      aria-pressed={selectedModel?.provider === item.provider && selectedModel.model === item.model}
+                      aria-pressed={
+                        selectedModel?.provider === item.provider &&
+                        selectedModel.model === item.model
+                      }
                       onClick={() => onSelect({ provider: item.provider, model: item.model })}
                     >
                       {item.model}
@@ -2129,34 +2488,85 @@ function ModelUsageBreakdown({
   currency: string;
   onClose: () => void;
 }) {
-  const totals = rows.reduce((sum, row) => ({
-    spent_minor: sum.spent_minor + row.spent_minor,
-    uncached_input: sum.uncached_input + row.input_tokens - row.cached_input_tokens - row.cache_write_input_tokens,
-    cached_input: sum.cached_input + row.cached_input_tokens,
-    cache_write: sum.cache_write + row.cache_write_input_tokens,
-    output: sum.output + row.output_tokens,
-  }), { spent_minor: 0, uncached_input: 0, cached_input: 0, cache_write: 0, output: 0 });
+  const totals = rows.reduce(
+    (sum, row) => ({
+      spent_minor: sum.spent_minor + row.spent_minor,
+      uncached_input:
+        sum.uncached_input +
+        row.input_tokens -
+        row.cached_input_tokens -
+        row.cache_write_input_tokens,
+      cached_input: sum.cached_input + row.cached_input_tokens,
+      cache_write: sum.cache_write + row.cache_write_input_tokens,
+      output: sum.output + row.output_tokens,
+    }),
+    { spent_minor: 0, uncached_input: 0, cached_input: 0, cache_write: 0, output: 0 },
+  );
   return (
     <Panel className="table-panel model-breakdown">
       <SectionHeading
         title={`${model.model} breakdown`}
         detail={`${model.provider} · daily spend and token types`}
-        action={<button className="text-button" onClick={onClose}>Close details</button>}
+        action={
+          <button className="text-button" onClick={onClose}>
+            Close details
+          </button>
+        }
       />
       <div className="model-breakdown-metrics">
-        <div><span>Spend</span><strong>{formatMinor(totals.spent_minor, currency)}</strong></div>
-        <div><span>Uncached input</span><strong>{formatCount(totals.uncached_input)}</strong></div>
-        <div><span>Cached input</span><strong>{formatCount(totals.cached_input)}</strong></div>
-        <div><span>Cache write</span><strong>{formatCount(totals.cache_write)}</strong></div>
-        <div><span>Output</span><strong>{formatCount(totals.output)}</strong></div>
+        <div>
+          <span>Spend</span>
+          <strong>{formatMinor(totals.spent_minor, currency)}</strong>
+        </div>
+        <div>
+          <span>Uncached input</span>
+          <strong>{formatCount(totals.uncached_input)}</strong>
+        </div>
+        <div>
+          <span>Cached input</span>
+          <strong>{formatCount(totals.cached_input)}</strong>
+        </div>
+        <div>
+          <span>Cache write</span>
+          <strong>{formatCount(totals.cache_write)}</strong>
+        </div>
+        <div>
+          <span>Output</span>
+          <strong>{formatCount(totals.output)}</strong>
+        </div>
       </div>
       <div className="table-scroll">
         <table>
-          <thead><tr><th>Date</th><th>Harness</th><th>Spend</th><th>Uncached input</th><th>Cached input</th><th>Cache write</th><th>Output</th><th>Requests</th></tr></thead>
-          <tbody>{rows.map((row) => <tr key={`${row.day}-${row.harness}-${row.provider}-${row.model}`}>
-            <td>{fullDate(row.day)}</td><td>{row.harness}</td><td className="table-amount">{formatMinor(row.spent_minor, currency)}</td>
-            <td>{formatCount(row.input_tokens - row.cached_input_tokens - row.cache_write_input_tokens)}</td><td>{formatCount(row.cached_input_tokens)}</td><td>{formatCount(row.cache_write_input_tokens)}</td><td>{formatCount(row.output_tokens)}</td><td>{formatCount(row.event_count)}</td>
-          </tr>)}</tbody>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Harness</th>
+              <th>Spend</th>
+              <th>Uncached input</th>
+              <th>Cached input</th>
+              <th>Cache write</th>
+              <th>Output</th>
+              <th>Requests</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={`${row.day}-${row.harness}-${row.provider}-${row.model}`}>
+                <td>{fullDate(row.day)}</td>
+                <td>{row.harness}</td>
+                <td className="table-amount">{formatMinor(row.spent_minor, currency)}</td>
+                <td>
+                  {formatCount(
+                    row.input_tokens - row.cached_input_tokens - row.cache_write_input_tokens,
+                  )}
+                </td>
+                <td>{formatCount(row.cached_input_tokens)}</td>
+                <td>{formatCount(row.cache_write_input_tokens)}</td>
+                <td>{formatCount(row.output_tokens)}</td>
+                <td>{formatCount(row.event_count)}</td>
+              </tr>
+            ))}
+          </tbody>
         </table>
       </div>
     </Panel>

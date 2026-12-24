@@ -76,7 +76,7 @@ describe("workspace navigation", () => {
     );
     expect(screen.queryByRole("link", { name: "Approvals" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Administration" })).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText("No usage recorded yet")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Top models")).toBeInTheDocument());
   });
 
   it("makes large people and group directories searchable and paginated", async () => {

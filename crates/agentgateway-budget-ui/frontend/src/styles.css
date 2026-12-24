@@ -993,7 +993,9 @@ textarea:focus-visible {
 }
 .model-breakdown-metrics strong {
   color: #30384e;
-  font: 700 15px "Manrope", sans-serif;
+  font:
+    700 15px "Manrope",
+    sans-serif;
 }
 .table-scroll {
   width: 100%;

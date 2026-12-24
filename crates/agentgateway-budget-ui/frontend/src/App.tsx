@@ -30,7 +30,10 @@ const router = createBrowserRouter([
         lazy: async () => ({ Component: (await import("./pages")).OverviewPage }),
       },
       { path: "usage", lazy: async () => ({ Component: (await import("./pages")).UsagePage }) },
-      { path: "team-usage", lazy: async () => ({ Component: (await import("./pages")).TeamUsagePage }) },
+      {
+        path: "team-usage",
+        lazy: async () => ({ Component: (await import("./pages")).TeamUsagePage }),
+      },
       {
         path: "requests",
         lazy: async () => ({ Component: (await import("./pages")).RequestsPage }),
@@ -39,7 +42,10 @@ const router = createBrowserRouter([
         path: "approvals",
         lazy: async () => ({ Component: (await import("./pages")).ApprovalsPage }),
       },
-      { path: "allocations", lazy: async () => ({ Component: (await import("./pages")).AllocationsPage }) },
+      {
+        path: "allocations",
+        lazy: async () => ({ Component: (await import("./pages")).AllocationsPage }),
+      },
       { path: "admin", lazy: async () => ({ Component: (await import("./pages")).AdminPage }) },
       {
         path: "admin/users",
@@ -53,7 +59,10 @@ const router = createBrowserRouter([
         path: "admin/workloads",
         lazy: async () => ({ Component: (await import("./pages")).AdminWorkloadsPage }),
       },
-      { path: "admin/audit", lazy: async () => ({ Component: (await import("./pages")).AuditPage }) },
+      {
+        path: "admin/audit",
+        lazy: async () => ({ Component: (await import("./pages")).AuditPage }),
+      },
       { path: "*", Component: NotFoundPage },
     ],
   },
@@ -125,7 +134,9 @@ function AppShell() {
     ...navItems,
     ...(showApprovals ? [{ to: "/team-usage", label: "Team usage", Icon: Users }] : []),
     ...(showApprovals ? [{ to: "/approvals", label: "Approvals", Icon: CheckCheck }] : []),
-    ...(user.role === "manager" ? [{ to: "/allocations", label: "Team budget", Icon: WalletCards }] : []),
+    ...(user.role === "manager"
+      ? [{ to: "/allocations", label: "Team budget", Icon: WalletCards }]
+      : []),
     ...(showAdmin ? [{ to: "/admin", label: "Administration", Icon: Settings2 }] : []),
   ];
   const routeTitles: Record<string, string> = {
