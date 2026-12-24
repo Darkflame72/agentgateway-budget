@@ -34,8 +34,13 @@ pub(crate) async fn otlp_logs(
         .get(axum::http::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .unwrap_or("missing");
+    let content_encoding = headers
+        .get(axum::http::header::CONTENT_ENCODING)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("identity");
+    let body_prefix = hex::encode(&body[..body.len().min(16)]);
     let payload: Value = serde_json::from_slice(&body).map_err(|error| {
-        warn!(content_type, body_len = body.len(), error = %error, "invalid OTLP/HTTP JSON payload");
+        warn!(content_type, content_encoding, body_len = body.len(), body_prefix, error = %error, "invalid OTLP/HTTP JSON payload");
         ApiError(StatusCode::BAD_REQUEST, "invalid OTLP/HTTP JSON payload".into())
     })?;
     let records = payload
