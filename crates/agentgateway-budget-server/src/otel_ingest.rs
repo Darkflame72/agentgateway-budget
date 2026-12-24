@@ -5,6 +5,7 @@ use crate::{
 };
 use axum::{
     Json,
+    body::Bytes,
     extract::State,
     http::{HeaderMap, StatusCode},
 };
@@ -26,13 +27,26 @@ const FALLBACK_IDENTITY: &str = "agentgateway/llm";
 pub(crate) async fn otlp_logs(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(payload): Json<Value>,
+    body: Bytes,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     require_service(&headers, &state.config)?;
+    let content_type = headers
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("missing");
+    let payload: Value = serde_json::from_slice(&body).map_err(|error| {
+        warn!(content_type, body_len = body.len(), error = %error, "invalid OTLP/HTTP JSON payload");
+        ApiError(StatusCode::BAD_REQUEST, "invalid OTLP/HTTP JSON payload".into())
+    })?;
     let records = payload
         .get("resourceLogs")
         .and_then(Value::as_array)
         .ok_or_else(|| {
+            warn!(
+                content_type,
+                body_len = body.len(),
+                "OTLP payload has no resourceLogs array"
+            );
             ApiError(
                 StatusCode::BAD_REQUEST,
                 "OTLP resourceLogs is required".into(),
