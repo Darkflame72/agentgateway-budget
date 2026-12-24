@@ -20,11 +20,12 @@ opentelemetry-appender-tracing = "0.33"
 opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "reqwest-blocking-client", "reqwest-rustls", "trace", "metrics", "logs"] }
 opentelemetry_sdk = { version = "0.33", features = ["trace", "metrics", "logs"] }
 rand = "0.10"
+rust_decimal = { version = "1", features = ["serde"] }
 reqwest = { version = "0.13", features = ["json", "form", "rustls"], default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
-sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "uuid", "chrono", "migrate", "macros"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "uuid", "chrono", "rust_decimal", "migrate", "macros"] }
 tokio.workspace = true
 tonic = { version = "0.14", features = ["transport"] }
 tracing = "0.1"

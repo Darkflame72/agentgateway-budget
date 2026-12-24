@@ -182,7 +182,7 @@ mod tests {
             default_budget_minor: 0,
             timezone: chrono_tz::UTC,
             cookie_secure: true,
-            admin_subject: None,
+            admin_group: None,
         }
     }
 

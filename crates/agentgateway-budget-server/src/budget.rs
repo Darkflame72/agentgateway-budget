@@ -1,5 +1,7 @@
 use crate::{errors::ApiError, state::AppState};
 use axum::http::StatusCode;
+use rust_decimal::{Decimal, prelude::ToPrimitive};
+use std::str::FromStr;
 use tracing::error;
 
 /// Returns the first budget limit that denies a request, if any.
@@ -17,17 +19,19 @@ pub(crate) fn denial_reason(
     }
 }
 
-/// Convert an exact database aggregate back into the API's signed minor-unit type.
-/// PostgreSQL SUM(BIGINT) can overflow before Rust sees the result, so callers
-/// aggregate as NUMERIC and fail closed if it cannot fit in i64.
+/// Convert an exact database aggregate to minor units, rounding fractional
+/// usage up so sub-cent requests can never disappear from budget enforcement.
 pub(crate) fn checked_minor_total(total: &str) -> Result<i64, ApiError> {
-    total.parse::<i64>().map_err(|e| {
-        error!(error = %e, total, "budget aggregate is outside the supported range");
-        ApiError(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "budget aggregate is outside the supported range".into(),
-        )
-    })
+    Decimal::from_str(total)
+        .ok()
+        .and_then(|value| value.ceil().to_i64())
+        .ok_or_else(|| {
+            error!(total, "budget aggregate is outside the supported range");
+            ApiError(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "budget aggregate is outside the supported range".into(),
+            )
+        })
 }
 
 #[cfg(test)]
@@ -41,6 +45,13 @@ mod aggregate_tests {
             i64::MAX
         );
         assert!(checked_minor_total("9223372036854775808").is_err());
+    }
+
+    #[test]
+    fn rounds_fractional_spend_up_for_budget_enforcement() {
+        assert_eq!(checked_minor_total("0.000000001").unwrap(), 1);
+        assert_eq!(checked_minor_total("12.000000001").unwrap(), 13);
+        assert_eq!(checked_minor_total("12.000000000").unwrap(), 12);
     }
 }
 

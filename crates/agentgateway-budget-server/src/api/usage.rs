@@ -3,6 +3,8 @@ use crate::{
     auth::ensure_gateway_user,
     models::{UsageEvent, UsageModelsQuery, UsageRangeQuery, UsageTimeseriesQuery},
 };
+use rust_decimal::Decimal;
+use std::str::FromStr;
 
 #[utoipa::path(post, path = "/gateway/usage", tag = "agentgateway", request_body = UsageEvent, responses((status = 202, description = "Usage accepted or recognized as a duplicate")), security(("gatewayBearer" = [])))]
 #[tracing::instrument(skip_all)]
@@ -31,7 +33,7 @@ pub(crate) async fn gateway_usage(
         .execute(&state.db).await?;
     if result.rows_affected() == 0 {
         let existing =
-            sqlx::query("SELECT identity_type,identity,cost_minor,occurred_at,harness,provider,model,input_tokens,output_tokens,cached_input_tokens,cache_write_input_tokens,task_id,trace_id FROM usage_events WHERE event_id=$1")
+            sqlx::query("SELECT identity_type,identity,cost_minor::text AS cost_minor,occurred_at,harness,provider,model,input_tokens,output_tokens,cached_input_tokens,cache_write_input_tokens,task_id,trace_id FROM usage_events WHERE event_id=$1")
                 .bind(&event.event_id)
                 .fetch_optional(&state.db)
                 .await?;
@@ -44,7 +46,8 @@ pub(crate) async fn gateway_usage(
         let stored = UsageEventFingerprint {
             identity_type: existing.get("identity_type"),
             identity: existing.get("identity"),
-            cost_minor: existing.get("cost_minor"),
+            cost_minor: Decimal::from_str(&existing.get::<String, _>("cost_minor"))
+                .map_err(|error| ApiError(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?,
             occurred_at: Some(existing.get("occurred_at")),
             harness: existing.get("harness"),
             provider: existing.get("provider"),
@@ -126,7 +129,7 @@ struct ValidatedUsageEvent<'a> {
 struct UsageEventFingerprint {
     identity_type: String,
     identity: String,
-    cost_minor: i64,
+    cost_minor: Decimal,
     occurred_at: Option<DateTime<Utc>>,
     harness: String,
     provider: String,
@@ -169,7 +172,7 @@ impl UsageEventFingerprint {
         Self {
             identity_type: event.identity_type.clone(),
             identity: principal.to_owned(),
-            cost_minor: event.cost_minor,
+            cost_minor: Decimal::from(event.cost_minor),
             occurred_at: event.occurred_at.map(normalize_database_timestamp),
             harness: harness.to_owned(),
             provider: provider.to_owned(),

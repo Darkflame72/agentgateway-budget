@@ -7,6 +7,7 @@ mod models;
 mod oauth;
 mod oidc;
 mod openapi;
+mod otel_ingest;
 mod ratelimit;
 mod state;
 mod telemetry;
@@ -140,6 +141,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .route("/api/users/{subject}/manager", put(set_manager))
         .route("/gateway/authorize", post(gateway_authorize))
         .route("/gateway/usage", post(gateway_usage))
+        .route("/otlp/v1/logs", post(otel_ingest::otlp_logs))
         .with_state(app_state.clone())
         .merge(agentgateway_budget_ui::router())
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
