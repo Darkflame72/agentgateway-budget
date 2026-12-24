@@ -18,6 +18,8 @@ jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 opentelemetry = { version = "0.33", features = ["trace", "metrics", "logs"] }
 opentelemetry-appender-tracing = "0.33"
 opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "reqwest-blocking-client", "reqwest-rustls", "trace", "metrics", "logs"] }
+opentelemetry-proto = { version = "0.33", default-features = false, features = ["gen-tonic-messages", "logs", "with-serde"] }
+prost = "0.14"
 opentelemetry_sdk = { version = "0.33", features = ["trace", "metrics", "logs"] }
 rand = "0.10"
 rust_decimal = { version = "1", features = ["serde"] }

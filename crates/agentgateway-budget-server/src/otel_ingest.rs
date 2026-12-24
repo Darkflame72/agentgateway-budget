@@ -10,6 +10,8 @@ use axum::{
     http::{HeaderMap, StatusCode},
 };
 use chrono::{DateTime, TimeZone, Utc};
+use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
+use prost::Message;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -34,15 +36,8 @@ pub(crate) async fn otlp_logs(
         .get(axum::http::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .unwrap_or("missing");
-    let content_encoding = headers
-        .get(axum::http::header::CONTENT_ENCODING)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("identity");
-    let body_prefix = hex::encode(&body[..body.len().min(16)]);
-    let payload: Value = serde_json::from_slice(&body).map_err(|error| {
-        warn!(content_type, content_encoding, body_len = body.len(), body_prefix, error = %error, "invalid OTLP/HTTP JSON payload");
-        ApiError(StatusCode::BAD_REQUEST, "invalid OTLP/HTTP JSON payload".into())
-    })?;
+    let media_type = content_type.split(';').next().unwrap_or_default().trim();
+    let payload = decode_payload(media_type, content_type, &body)?;
     let records = payload
         .get("resourceLogs")
         .and_then(Value::as_array)
@@ -81,6 +76,29 @@ pub(crate) async fn otlp_logs(
     }
 
     Ok((StatusCode::OK, Json(json!({"accepted": accepted}))))
+}
+
+fn decode_payload(media_type: &str, content_type: &str, body: &[u8]) -> ApiResult<Value> {
+    match media_type {
+        "application/json" => serde_json::from_slice(body).map_err(|error| {
+            warn!(content_type, body_len = body.len(), error = %error, "invalid OTLP/HTTP JSON payload");
+            ApiError(StatusCode::BAD_REQUEST, "invalid OTLP/HTTP JSON payload".into())
+        }),
+        "application/x-protobuf" => {
+            let request = ExportLogsServiceRequest::decode(body).map_err(|error| {
+                warn!(content_type, body_len = body.len(), error = %error, "invalid OTLP/HTTP protobuf payload");
+                ApiError(StatusCode::BAD_REQUEST, "invalid OTLP/HTTP protobuf payload".into())
+            })?;
+            serde_json::to_value(request).map_err(|error| {
+                warn!(content_type, body_len = body.len(), error = %error, "failed to normalize OTLP/HTTP protobuf payload");
+                ApiError(StatusCode::BAD_REQUEST, "invalid OTLP/HTTP protobuf payload".into())
+            })
+        }
+        _ => Err(ApiError(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "OTLP payload must be JSON or protobuf".into(),
+        )),
+    }
 }
 
 struct ParsedUsage {
@@ -322,8 +340,49 @@ fn parse_u64(value: &Value) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_genai_record;
+    use super::{decode_payload, parse_genai_record};
+    use opentelemetry_proto::tonic::{
+        collector::logs::v1::ExportLogsServiceRequest,
+        common::v1::{AnyValue, KeyValue, any_value},
+        logs::v1::{LogRecord, ResourceLogs, ScopeLogs},
+    };
+    use prost::Message;
     use serde_json::json;
+
+    #[test]
+    fn decodes_otlp_http_protobuf_payload() {
+        let string_attribute = |key: &str, value: &str| KeyValue {
+            key: key.into(),
+            value: Some(AnyValue {
+                value: Some(any_value::Value::StringValue(value.into())),
+            }),
+            ..Default::default()
+        };
+        let request = ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                scope_logs: vec![ScopeLogs {
+                    log_records: vec![LogRecord {
+                        attributes: vec![
+                            string_attribute("gen_ai.provider.name", "openai"),
+                            string_attribute("gen_ai.response.model", "gpt-6-luna"),
+                            string_attribute("agw.ai.usage.cost.total", "0.00001"),
+                        ],
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        };
+        let body = request.encode_to_vec();
+        let payload =
+            decode_payload("application/x-protobuf", "application/x-protobuf", &body).unwrap();
+        let record = &payload["resourceLogs"][0]["scopeLogs"][0]["logRecords"][0];
+        let usage = parse_genai_record(record).unwrap().unwrap();
+        assert_eq!(usage.provider, "openai");
+        assert_eq!(usage.model, "gpt-6-luna");
+        assert_eq!(usage.cost_minor, rust_decimal::Decimal::new(1, 3));
+    }
 
     #[test]
     fn parses_agentgateway_genai_log_and_preserves_subcent_cost() {
