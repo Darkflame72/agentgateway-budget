@@ -65,7 +65,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             .parse()?,
         timezone,
         cookie_secure: env::var("COOKIE_SECURE").unwrap_or_else(|_| "true".into()) != "false",
-        admin_subject: env::var("BOOTSTRAP_ADMIN_SUBJECT").ok(),
+        admin_group: env::var("OIDC_ADMIN_GROUP").ok(),
     };
     if config.default_budget_minor < 0 {
         return Err("BUDGET_DEFAULT_MINOR must be non-negative".into());

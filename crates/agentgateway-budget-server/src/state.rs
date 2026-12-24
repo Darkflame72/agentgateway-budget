@@ -15,7 +15,7 @@ pub(crate) struct Config {
     pub(crate) default_budget_minor: i64,
     pub(crate) timezone: Tz,
     pub(crate) cookie_secure: bool,
-    pub(crate) admin_subject: Option<String>,
+    pub(crate) admin_group: Option<String>,
 }
 
 #[derive(Clone)]

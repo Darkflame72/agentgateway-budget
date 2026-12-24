@@ -6,7 +6,7 @@ A Rust web application for recurring monthly AI request-cost budgets, temporary 
 
 1. Copy `.env.example` to `.env` and configure the OIDC issuer, client credentials, callback URL, and gateway token. Register `OIDC_REDIRECT_URL` as an allowed callback with the identity provider.
 2. Start PostgreSQL and the application with `docker compose up --build`.
-3. Open `http://localhost:8080`, sign in, and use the configured `BOOTSTRAP_ADMIN_SUBJECT` to grant the first administrator role. The subject is the OIDC `sub` claim. Set `COOKIE_SECURE=true` behind HTTPS.
+3. Open `http://localhost:8080` and sign in with a user whose validated OIDC ID token `groups` claim contains the configured `OIDC_ADMIN_GROUP` value (default: `budget-admins`). Set `COOKIE_SECURE=true` behind HTTPS.
 
 ## Container image
 

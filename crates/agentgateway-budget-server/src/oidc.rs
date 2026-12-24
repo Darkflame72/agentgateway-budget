@@ -220,12 +220,26 @@ pub(crate) async fn callback(
     sqlx::query("INSERT INTO users(subject,email,display_name,baseline_minor) VALUES($1,$2,$3,$4) \
                  ON CONFLICT(subject) DO UPDATE SET email=EXCLUDED.email, display_name=EXCLUDED.display_name")
         .bind(&profile.sub).bind(&profile.email).bind(&profile.name).bind(state.config.default_budget_minor).execute(&state.db).await?;
-    if state.config.admin_subject.as_deref() == Some(profile.sub.as_str()) {
-        sqlx::query("UPDATE users SET role='admin' WHERE subject=$1")
-            .bind(&profile.sub)
-            .execute(&state.db)
-            .await?;
-    }
+    let is_admin = state
+        .config
+        .admin_group
+        .as_deref()
+        .is_some_and(|admin_group| {
+            claims
+                .claims
+                .get("groups")
+                .and_then(Value::as_array)
+                .is_some_and(|groups| {
+                    groups
+                        .iter()
+                        .any(|group| group.as_str() == Some(admin_group))
+                })
+        });
+    sqlx::query("UPDATE users SET role=CASE WHEN $2 THEN 'admin' WHEN role='admin' THEN 'member' ELSE role END WHERE subject=$1")
+        .bind(&profile.sub)
+        .bind(is_admin)
+        .execute(&state.db)
+        .await?;
     let token = random_string(64);
     sqlx::query("INSERT INTO sessions(token_hash,subject,expires_at) VALUES($1,$2,now()+interval '12 hours')")
         .bind(hash(&token)).bind(&profile.sub).execute(&state.db).await?;
