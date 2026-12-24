@@ -33,29 +33,27 @@ async fn validate_workload_refs(
     owner_subject: Option<&str>,
     group_id: Option<Uuid>,
 ) -> ApiResult<()> {
-    if let Some(subject) = owner_subject {
-        if !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM users WHERE subject=$1)")
+    if let Some(subject) = owner_subject
+        && !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM users WHERE subject=$1)")
             .bind(subject)
             .fetch_one(&state.db)
             .await?
-        {
-            return Err(ApiError(
-                StatusCode::BAD_REQUEST,
-                "owner_subject must reference an existing person".into(),
-            ));
-        }
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "owner_subject must reference an existing person".into(),
+        ));
     }
-    if let Some(id) = group_id {
-        if !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM groups WHERE id=$1)")
+    if let Some(id) = group_id
+        && !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM groups WHERE id=$1)")
             .bind(id)
             .fetch_one(&state.db)
             .await?
-        {
-            return Err(ApiError(
-                StatusCode::BAD_REQUEST,
-                "group_id must reference an existing group".into(),
-            ));
-        }
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "group_id must reference an existing group".into(),
+        ));
     }
     Ok(())
 }

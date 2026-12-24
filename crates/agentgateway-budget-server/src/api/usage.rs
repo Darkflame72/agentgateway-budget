@@ -170,7 +170,7 @@ impl UsageEventFingerprint {
             identity_type: event.identity_type.clone(),
             identity: principal.to_owned(),
             cost_minor: event.cost_minor,
-            occurred_at: event.occurred_at.clone().map(normalize_database_timestamp),
+            occurred_at: event.occurred_at.map(normalize_database_timestamp),
             harness: harness.to_owned(),
             provider: provider.to_owned(),
             model: model.to_owned(),
@@ -387,10 +387,7 @@ mod usage_event_tests {
         assert_eq!(original, retry);
 
         let mut changed_time = usage_event();
-        changed_time.occurred_at = event
-            .occurred_at
-            .clone()
-            .map(|time| time + Duration::seconds(1));
+        changed_time.occurred_at = event.occurred_at.map(|time| time + Duration::seconds(1));
         let changed_time = UsageEventFingerprint::from_event(
             &changed_time,
             validated.principal,

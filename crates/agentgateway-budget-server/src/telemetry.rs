@@ -100,20 +100,20 @@ pub(crate) struct TelemetryGuard {
 
 impl TelemetryGuard {
     pub(crate) fn shutdown(mut self) {
-        if let Some(provider) = self.tracer.take() {
-            if let Err(e) = provider.shutdown() {
-                error!(error = %e, "OpenTelemetry trace shutdown failed");
-            }
+        if let Some(provider) = self.tracer.take()
+            && let Err(e) = provider.shutdown()
+        {
+            error!(error = %e, "OpenTelemetry trace shutdown failed");
         }
-        if let Some(provider) = self.logger.take() {
-            if let Err(e) = provider.shutdown() {
-                error!(error = %e, "OpenTelemetry log shutdown failed");
-            }
+        if let Some(provider) = self.logger.take()
+            && let Err(e) = provider.shutdown()
+        {
+            error!(error = %e, "OpenTelemetry log shutdown failed");
         }
-        if let Some(provider) = self.meter.take() {
-            if let Err(e) = provider.shutdown() {
-                error!(error = %e, "OpenTelemetry metric shutdown failed");
-            }
+        if let Some(provider) = self.meter.take()
+            && let Err(e) = provider.shutdown()
+        {
+            error!(error = %e, "OpenTelemetry metric shutdown failed");
         }
     }
 }
