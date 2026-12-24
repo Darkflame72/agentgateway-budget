@@ -1,0 +1,23 @@
+# Local-only agentgateway configuration for the budget traffic harness.
+gateways:
+  default:
+    port: 3000
+
+routes:
+  - name: mock-openai
+    matches:
+      - path:
+          pathPrefix: /v1/
+    policies:
+      remoteRateLimit:
+        host: budget-app:8081
+        domain: agentgateway-budget
+        descriptors:
+          - entries:
+              - key: principal
+                value: 'request.headers["authorization"]'
+            type: requests
+    backends:
+      - host: mock-llm:8091
+        policies:
+          ai: {}

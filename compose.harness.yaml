@@ -1,0 +1,88 @@
+name: agentgateway-budget-harness
+
+services:
+  mock-oidc:
+    image: budget-harness-oidc:local
+    build:
+      context: .
+      dockerfile: dev/Dockerfile.mock-oidc
+    ports:
+      - "127.0.0.1:9002:9000"
+    environment:
+      MOCK_OIDC_PUBLIC_URL: http://localhost:9002
+
+  harness-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: budget_harness
+      POSTGRES_USER: harness
+      POSTGRES_PASSWORD: harness-only
+    volumes:
+      - harness-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U harness -d budget_harness"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+  budget-app:
+    build: .
+    environment:
+      DATABASE_URL: postgres://harness:harness-only@harness-db:5432/budget_harness
+      LISTEN_ADDR: 0.0.0.0:8080
+      OIDC_ISSUER: http://mock-oidc:9000
+      OIDC_CLIENT_ID: budget-harness
+      OIDC_CLIENT_SECRET: harness-oidc-secret
+      OIDC_REDIRECT_URL: http://localhost:8081/auth/callback
+      BOOTSTRAP_ADMIN_SUBJECT: demo-user-001
+      GATEWAY_SERVICE_TOKEN: harness-only-budget-token
+      BUDGET_CURRENCY: USD
+      BUDGET_TIMEZONE: UTC
+      BUDGET_DEFAULT_MINOR: ${BUDGET_HARNESS_DEFAULT_MINOR:-1}
+      COOKIE_SECURE: "false"
+      RUST_LOG: info
+      RATELIMIT_ADDR: 0.0.0.0:8081
+      RATELIMIT_DOMAIN: agentgateway-budget
+    depends_on:
+      harness-db:
+        condition: service_healthy
+      mock-oidc:
+        condition: service_started
+    ports:
+      - "127.0.0.1:8081:8080"
+    expose:
+      - "8081"
+
+  mock-llm:
+    image: budget-mock-provider:local
+    build:
+      context: .
+      dockerfile: dev/Dockerfile.mock-provider
+    environment:
+      BUDGET_API_URL: http://budget-app:8080
+      GATEWAY_SERVICE_TOKEN: harness-only-budget-token
+    ports:
+      - "127.0.0.1:8091:8091"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/budget-mock-provider", "--healthcheck"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+    depends_on:
+      - budget-app
+
+  agentgateway:
+    image: cr.agentgateway.dev/agentgateway:v1.8.1
+    command: ["-f", "/etc/agentgateway/config.yaml"]
+    volumes:
+      - ./dev/agentgateway.yaml:/etc/agentgateway/config.yaml:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      budget-app:
+        condition: service_started
+      mock-llm:
+        condition: service_healthy
+
+volumes:
+  harness-data:

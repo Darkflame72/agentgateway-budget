@@ -1,0 +1,11 @@
+FROM rust:1.100.1-bookworm AS build
+WORKDIR /app
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+RUN cargo build --release --package agentgateway-budget --bin budget-mock-provider
+
+FROM gcr.io/distroless/cc-debian13:nonroot
+COPY --from=build --chown=65532:65532 /app/target/release/budget-mock-provider /usr/local/bin/budget-mock-provider
+USER 65532:65532
+EXPOSE 8091
+ENTRYPOINT ["/usr/local/bin/budget-mock-provider"]

@@ -1,0 +1,6 @@
+FROM python:3.13-slim
+WORKDIR /app
+COPY dev/mock_oidc.py /app/mock_oidc.py
+USER 65532:65532
+EXPOSE 9000
+ENTRYPOINT ["python", "/app/mock_oidc.py"]

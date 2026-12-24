@@ -1,0 +1,26 @@
+# Example for an existing verified-JWT HTTPRoute named llm-route.
+# Map these resource names and namespaces to the deployment.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: llm-budget
+  namespace: agentgateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: llm-route
+  traffic:
+    rateLimit:
+      global:
+        backendRef:
+          kind: Service
+          name: agentgateway-budget
+          namespace: budget-system
+          port: 8081
+        domain: agentgateway-budget
+        descriptors:
+          - entries:
+              - name: principal
+                expression: 'has(apiKey.identity) ? (has(apiKey.identity_type) ? apiKey.identity_type : "application") + ":" + apiKey.identity : (has(jwt.identity_type) ? jwt.identity_type : "human") + ":" + jwt.sub'
+            unit: Requests

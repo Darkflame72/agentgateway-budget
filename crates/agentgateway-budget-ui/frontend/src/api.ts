@@ -1,0 +1,85 @@
+export interface ApiError extends Error {
+  status?: number;
+}
+
+let displayTimezone: string | undefined;
+export function setDisplayTimezone(timezone?: string) {
+  displayTimezone = timezone;
+}
+export function getDisplayTimezone() {
+  return displayTimezone;
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, {
+    credentials: "same-origin",
+    ...init,
+    headers: {
+      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...init.headers,
+    },
+  });
+
+  const data: unknown = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message =
+      typeof data === "object" && data !== null && "error" in data
+        ? String(data.error)
+        : response.statusText || "Request failed";
+    const error = new Error(message) as ApiError;
+    error.status = response.status;
+    if (response.status === 401) window.location.assign("/auth/login");
+    throw error;
+  }
+  return data as T;
+}
+
+export function jsonBody(value: unknown): RequestInit {
+  return { method: "POST", body: JSON.stringify(value) };
+}
+
+export function dateWindow(days: number): { start: string; end: string } {
+  const end = new Date();
+  const start = new Date(end.getTime() - days * 24 * 60 * 60 * 1000);
+  return { start: start.toISOString(), end: end.toISOString() };
+}
+
+export function withRange(path: string, days: number, extra = ""): string {
+  const { start, end } = dateWindow(days);
+  const params = new URLSearchParams({ start, end });
+  if (extra) {
+    const additional = new URLSearchParams(extra);
+    additional.forEach((value, key) => params.set(key, value));
+  }
+  return `${path}?${params.toString()}`;
+}
+
+export function formatMinor(value: number, currency: string): string {
+  const amount = value / 100;
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency,
+      currencyDisplay: "code",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amount);
+  } catch {
+    return `${amount.toFixed(2)} ${currency}`;
+  }
+}
+
+export function formatCount(value: number): string {
+  return new Intl.NumberFormat(undefined, {
+    notation: value >= 1_000_000 ? "compact" : "standard",
+    maximumFractionDigits: 1,
+  }).format(value);
+}
+
+export function displayName(user: {
+  display_name?: string | null;
+  email?: string | null;
+  subject?: string;
+}): string {
+  return user.display_name || user.email || user.subject || "Unknown user";
+}

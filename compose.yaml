@@ -1,0 +1,32 @@
+services:
+  mock-oidc:
+    build:
+      context: .
+      dockerfile: dev/Dockerfile.mock-oidc
+    ports:
+      - "9000:9000"
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: budget
+      POSTGRES_USER: budget
+      POSTGRES_PASSWORD: budget
+    volumes:
+      - budget-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U budget -d budget"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  app:
+    build: .
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+      mock-oidc:
+        condition: service_started
+    ports:
+      - "8080:8080"
+volumes:
+  budget-data:

@@ -1,0 +1,36 @@
+[package]
+name = "agentgateway-budget"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+
+
+[dependencies]
+agentgateway-budget-ui = { path = "../agentgateway-budget-ui" }
+axum.workspace = true
+base64 = "0.23"
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+dotenvy = "0.15"
+envoy-types = "0.8"
+hex = "0.4"
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
+opentelemetry = { version = "0.33", features = ["trace", "metrics", "logs"] }
+opentelemetry-appender-tracing = "0.33"
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "reqwest-blocking-client", "reqwest-rustls", "trace", "metrics", "logs"] }
+opentelemetry_sdk = { version = "0.33", features = ["trace", "metrics", "logs"] }
+rand = "0.10"
+reqwest = { version = "0.13", features = ["json", "form", "rustls"], default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "uuid", "chrono", "migrate", "macros"] }
+tokio.workspace = true
+tonic = { version = "0.14", features = ["transport"] }
+tracing = "0.1"
+tracing-opentelemetry = "0.34"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+utoipa = { version = "6", features = ["chrono", "uuid"] }
+utoipa-swagger-ui = { version = "10.0.2", features = ["axum"] }
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }

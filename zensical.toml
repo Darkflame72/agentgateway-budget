@@ -1,0 +1,15 @@
+[project]
+site_name = "Agentgateway Budget"
+site_description = "Budget management service for agentgateway users and workloads."
+docs_dir = "docs"
+site_dir = "site"
+nav = [
+  { "Home" = "index.md" },
+  { "Architecture" = "architecture.md" },
+  { "Configuration" = "configuration.md" },
+  { "API" = "api.md" },
+  { "Operations" = "operations.md" },
+]
+
+[project.theme]
+variant = "modern"

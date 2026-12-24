@@ -1,0 +1,31 @@
+# Adapt namespace and pod labels to the installation. This policy intentionally
+# permits the rate-limit gRPC port only from agentgateway proxy pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agentgateway-budget-ratelimit
+  namespace: budget-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: agentgateway-budget
+  policyTypes:
+    - Ingress
+  ingress:
+    # Preserve access to the HTTP API; restrict its public exposure separately
+    # with the app Service and ingress controller configuration.
+    - from:
+        - namespaceSelector: {}
+      ports:
+        - protocol: TCP
+          port: 8080
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: agentgateway-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agentgateway
+      ports:
+        - protocol: TCP
+          port: 8081
