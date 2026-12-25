@@ -193,58 +193,41 @@ pub(crate) async fn otlp_logs(
                 let mut session_id = string_attr(attrs, "session.id")
                     .or_else(|| string_attr(attrs, "gen_ai.conversation.id"))
                     .or_else(|| string_attr(attrs, "langfuse.session.id"));
-                if session_id.is_none() {
-                    if let Some(trace_id) = trace_id {
-                        session_id = sqlx::query_scalar(
-                            "SELECT session_id FROM otel_trace_sessions WHERE trace_id=$1",
-                        )
-                        .bind(trace_id)
-                        .fetch_optional(&state.db)
-                        .await?;
-                    }
+                if session_id.is_none()
+                    && let Some(trace_id) = trace_id
+                {
+                    session_id = sqlx::query_scalar(
+                        "SELECT session_id FROM otel_trace_sessions WHERE trace_id=$1",
+                    )
+                    .bind(trace_id)
+                    .fetch_optional(&state.db)
+                    .await?;
                 }
                 let provider = string_attr(attrs, "gen_ai.provider.name")
                     .or_else(|| string_attr(attrs, "gen_ai.system"));
                 let model = string_attr(attrs, "gen_ai.response.model")
                     .or_else(|| string_attr(attrs, "gen_ai.request.model"));
-                record_gateway_receipt(
-                    &state,
-                    &event_id,
+                let receipt = GatewayUsageReceipt {
+                    event_id: &event_id,
                     trace_id,
-                    session_id.as_deref(),
-                    provider.as_deref(),
-                    model.as_deref(),
-                    "received",
-                    None,
-                )
-                .await?;
+                    session_id: session_id.as_deref(),
+                    provider: provider.as_deref(),
+                    model: model.as_deref(),
+                };
+                record_gateway_receipt(&state, &receipt, "received", None).await?;
                 match parse_genai_record(record) {
                     Ok(Some(usage)) => {
                         if let Err(error) = persist_usage(&state, usage).await {
                             record_gateway_receipt(
                                 &state,
-                                &event_id,
-                                trace_id,
-                                session_id.as_deref(),
-                                provider.as_deref(),
-                                model.as_deref(),
+                                &receipt,
                                 "attribution_failed",
                                 Some("usage persistence failed"),
                             )
                             .await?;
                             return Err(error);
                         }
-                        record_gateway_receipt(
-                            &state,
-                            &event_id,
-                            trace_id,
-                            session_id.as_deref(),
-                            provider.as_deref(),
-                            model.as_deref(),
-                            "attributed",
-                            None,
-                        )
-                        .await?;
+                        record_gateway_receipt(&state, &receipt, "attributed", None).await?;
                         accepted += 1;
                     }
                     Ok(None) => {
@@ -257,11 +240,7 @@ pub(crate) async fn otlp_logs(
                         };
                         record_gateway_receipt(
                             &state,
-                            &event_id,
-                            trace_id,
-                            session_id.as_deref(),
-                            provider.as_deref(),
-                            model.as_deref(),
+                            &receipt,
                             status,
                             Some("GenAI log did not contain a valid non-negative reported cost"),
                         )
@@ -270,11 +249,7 @@ pub(crate) async fn otlp_logs(
                     Err(error) => {
                         record_gateway_receipt(
                             &state,
-                            &event_id,
-                            trace_id,
-                            session_id.as_deref(),
-                            provider.as_deref(),
-                            model.as_deref(),
+                            &receipt,
                             "attribution_failed",
                             Some("usage record validation failed"),
                         )
@@ -308,18 +283,22 @@ fn record_event_id(record: &Value) -> ApiResult<String> {
     ))
 }
 
+struct GatewayUsageReceipt<'a> {
+    event_id: &'a str,
+    trace_id: Option<&'a str>,
+    session_id: Option<&'a str>,
+    provider: Option<&'a str>,
+    model: Option<&'a str>,
+}
+
 async fn record_gateway_receipt(
     state: &AppState,
-    event_id: &str,
-    trace_id: Option<&str>,
-    session_id: Option<&str>,
-    provider: Option<&str>,
-    model: Option<&str>,
+    receipt: &GatewayUsageReceipt<'_>,
     status: &str,
     detail: Option<&str>,
 ) -> ApiResult<()> {
     sqlx::query("INSERT INTO gateway_usage_receipts(event_id,trace_id,session_id,provider,model,status,detail) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(event_id) DO UPDATE SET trace_id=EXCLUDED.trace_id,session_id=EXCLUDED.session_id,provider=EXCLUDED.provider,model=EXCLUDED.model,status=EXCLUDED.status,detail=EXCLUDED.detail,updated_at=now()")
-        .bind(event_id).bind(trace_id).bind(session_id).bind(provider).bind(model).bind(status).bind(detail)
+        .bind(receipt.event_id).bind(receipt.trace_id).bind(receipt.session_id).bind(receipt.provider).bind(receipt.model).bind(status).bind(detail)
         .execute(&state.db).await?;
     state.metrics.usage_receipt_updates.add(
         1,
