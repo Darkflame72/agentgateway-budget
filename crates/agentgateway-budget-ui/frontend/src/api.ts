@@ -56,16 +56,21 @@ export function withRange(path: string, days: number, extra = ""): string {
 
 export function formatMinor(value: number, currency: string): string {
   const amount = value / 100;
+  // Preserve sub-cent spend in tables/cards instead of making non-zero values look free.
+  const digits =
+    amount === 0
+      ? 2
+      : Math.min(9, Math.max(2, Math.ceil(-Math.log10(Math.abs(amount))) + 1));
   try {
     return new Intl.NumberFormat(undefined, {
       style: "currency",
       currency,
       currencyDisplay: "code",
       minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
+      maximumFractionDigits: digits,
     }).format(amount);
   } catch {
-    return `${amount.toFixed(2)} ${currency}`;
+    return `${amount.toFixed(digits)} ${currency}`;
   }
 }
 
