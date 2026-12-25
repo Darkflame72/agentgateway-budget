@@ -23,7 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { Link, NavLink } from "react-router";
+import { Link, NavLink, useSearchParams } from "react-router";
 import {
   Area,
   AreaChart,
@@ -720,6 +720,80 @@ export function TeamUsagePage() {
   );
 }
 
+export function UsageSessionsPage() {
+  const [params] = useSearchParams();
+  const identityType = params.get("identity_type") ?? "";
+  const identity = params.get("identity") ?? "";
+  const query = new URLSearchParams({ identity_type: identityType, identity });
+  const sessions = useRemote<
+    {
+      session_id: string | null;
+      event_count: number;
+      spent_minor: number;
+      first_seen: string;
+      last_seen: string;
+      input_tokens: number;
+      output_tokens: number;
+    }[]
+  >(`/api/usage/sessions?${query}`);
+  const budget = useRemote<Budget>("/api/budget");
+  const currency = budget.data?.currency ?? "USD";
+  return (
+    <RoleGuard allow={["member", "manager", "admin"]}>
+      <PageHeading
+        title="Identity sessions"
+        description={`Session-attributed spend for ${identity || "the selected identity"}.`}
+      />
+      <Panel className="table-panel">
+        <SectionHeading
+          title="Sessions"
+          detail="Spend is summed from attributed request events; requests without an OTel session ID are grouped separately."
+        />
+        {sessions.loading ? (
+          <LoadingBlock label="Loading sessions…" />
+        ) : sessions.error ? (
+          <ErrorBlock message={sessions.error} onRetry={sessions.refresh} />
+        ) : sessions.data?.length ? (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Session</th>
+                  <th>First activity</th>
+                  <th>Last activity</th>
+                  <th>Requests</th>
+                  <th>Tokens</th>
+                  <th>Spend</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sessions.data.map((session) => (
+                  <tr key={session.session_id ?? "unattributed"}>
+                    <td>
+                      <strong>{session.session_id ?? "No session ID"}</strong>
+                    </td>
+                    <td>{new Date(session.first_seen).toLocaleString()}</td>
+                    <td>{new Date(session.last_seen).toLocaleString()}</td>
+                    <td>{formatCount(session.event_count)}</td>
+                    <td>{formatCount(session.input_tokens + session.output_tokens)}</td>
+                    <td className="table-amount">{formatMinor(session.spent_minor, currency)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyBlock
+            title="No sessions found"
+            detail="Session spend appears when OTel session attributes are present on usage records."
+            Icon={Activity}
+          />
+        )}
+      </Panel>
+    </RoleGuard>
+  );
+}
+
 function TeamUsage({
   range,
   filterQuery,
@@ -805,7 +879,14 @@ function TeamUsage({
                           "I"}
                       </span>
                       <span>
-                        <strong>{item.name || item.email || item.identity}</strong>
+                        <strong>
+                          <Link
+                            aria-label={`View spend sessions for ${item.name || item.email || item.identity}`}
+                            to={`/usage/sessions?identity_type=${encodeURIComponent(item.identity_type)}&identity=${encodeURIComponent(item.identity)}`}
+                          >
+                            {item.name || item.email || item.identity}
+                          </Link>
+                        </strong>
                         <small>{item.email || item.identity}</small>
                       </span>
                     </span>
@@ -1109,6 +1190,102 @@ export function AdminGroupsPage() {
 
 export function AdminWorkloadsPage() {
   return <AdminSection section="workloads" />;
+}
+
+export function AdminAttributionPage() {
+  const health = useRemote<{
+    summary: Record<string, number>;
+    unattributed: {
+      event_id: string;
+      trace_id: string | null;
+      session_id: string | null;
+      provider: string | null;
+      model: string | null;
+      status: string;
+      detail: string | null;
+      received_at: string;
+      updated_at: string;
+    }[];
+  }>("/api/admin/usage-attribution");
+  return (
+    <RoleGuard allow={["admin"]}>
+      <PageHeading
+        title="Spend attribution"
+        description="Gateway GenAI records received by OTLP that have not been fully attributed to usage."
+      />
+      <AdminTabs />
+      {health.loading ? (
+        <LoadingBlock />
+      ) : health.error ? (
+        <ErrorBlock message={health.error} onRetry={health.refresh} />
+      ) : (
+        health.data && (
+          <>
+            <div className="metrics-grid usage-metrics">
+              {Object.entries(health.data.summary).map(([status, count]) => (
+                <MetricCard
+                  key={status}
+                  Icon={Activity}
+                  label={status.replaceAll("_", " ")}
+                  value={formatCount(count)}
+                  detail="OTLP receipt records"
+                  loading={false}
+                  error={null}
+                />
+              ))}
+            </div>
+            <Panel className="table-panel">
+              <SectionHeading
+                title="Unattributed gateway records"
+                detail="Latest records without a completed spend attribution; event IDs and trace/session IDs can be used for investigation."
+              />
+              {health.data.unattributed.length ? (
+                <div className="table-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Received</th>
+                        <th>Reason</th>
+                        <th>Provider / model</th>
+                        <th>Session</th>
+                        <th>Trace</th>
+                        <th>Event</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {health.data.unattributed.map((item) => (
+                        <tr key={item.event_id}>
+                          <td>{new Date(item.received_at).toLocaleString()}</td>
+                          <td>
+                            {item.status}
+                            {item.detail ? <small>{item.detail}</small> : null}
+                          </td>
+                          <td>
+                            {item.provider ?? "—"} · {item.model ?? "—"}
+                          </td>
+                          <td>{item.session_id ?? "—"}</td>
+                          <td>{item.trace_id ?? "—"}</td>
+                          <td>
+                            <code>{item.event_id}</code>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <EmptyBlock
+                  title="All received records are attributed"
+                  detail="No unmatched receipts are currently recorded."
+                  Icon={BadgeCheck}
+                />
+              )}
+            </Panel>
+          </>
+        )
+      )}
+    </RoleGuard>
+  );
 }
 
 export function AuditPage() {
@@ -1990,6 +2167,9 @@ function AdminTabs() {
       </NavLink>
       <NavLink to="/admin/audit" className={({ isActive }) => (isActive ? "is-active" : "")}>
         Audit history
+      </NavLink>
+      <NavLink to="/admin/attribution" className={({ isActive }) => (isActive ? "is-active" : "")}>
+        Spend attribution
       </NavLink>
     </nav>
   );

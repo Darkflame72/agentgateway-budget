@@ -31,6 +31,10 @@ const router = createBrowserRouter([
       },
       { path: "usage", lazy: async () => ({ Component: (await import("./pages")).UsagePage }) },
       {
+        path: "usage/sessions",
+        lazy: async () => ({ Component: (await import("./pages")).UsageSessionsPage }),
+      },
+      {
         path: "team-usage",
         lazy: async () => ({ Component: (await import("./pages")).TeamUsagePage }),
       },
@@ -62,6 +66,10 @@ const router = createBrowserRouter([
       {
         path: "admin/audit",
         lazy: async () => ({ Component: (await import("./pages")).AuditPage }),
+      },
+      {
+        path: "admin/attribution",
+        lazy: async () => ({ Component: (await import("./pages")).AdminAttributionPage }),
       },
       { path: "*", Component: NotFoundPage },
     ],
@@ -140,6 +148,8 @@ function AppShell() {
     ...(showAdmin ? [{ to: "/admin", label: "Administration", Icon: Settings2 }] : []),
   ];
   const routeTitles: Record<string, string> = {
+    "/usage/sessions": "Sessions",
+    "/admin/attribution": "Spend attribution",
     "/admin/users": "People",
     "/admin/groups": "Groups",
     "/admin/workloads": "Agents and applications",
