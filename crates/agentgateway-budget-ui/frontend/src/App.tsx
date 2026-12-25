@@ -12,7 +12,14 @@ import {
   Users,
 } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { createBrowserRouter, NavLink, Outlet, RouterProvider, useLocation } from "react-router";
+import {
+  createBrowserRouter,
+  Link,
+  NavLink,
+  Outlet,
+  RouterProvider,
+  useMatches,
+} from "react-router";
 import { api, setDisplayTimezone } from "./api";
 import type { User } from "./types";
 
@@ -31,45 +38,50 @@ const router = createBrowserRouter([
       },
       { path: "usage", lazy: async () => ({ Component: (await import("./pages")).UsagePage }) },
       {
-        path: "usage/sessions",
-        lazy: async () => ({ Component: (await import("./pages")).UsageSessionsPage }),
-      },
-      {
-        path: "team-usage",
-        lazy: async () => ({ Component: (await import("./pages")).TeamUsagePage }),
-      },
-      {
         path: "requests",
         lazy: async () => ({ Component: (await import("./pages")).RequestsPage }),
       },
       {
-        path: "approvals",
-        lazy: async () => ({ Component: (await import("./pages")).ApprovalsPage }),
-      },
-      {
-        path: "allocations",
-        lazy: async () => ({ Component: (await import("./pages")).AllocationsPage }),
-      },
-      { path: "admin", lazy: async () => ({ Component: (await import("./pages")).AdminPage }) },
-      {
-        path: "admin/users",
-        lazy: async () => ({ Component: (await import("./pages")).AdminUsersPage }),
-      },
-      {
-        path: "admin/groups",
-        lazy: async () => ({ Component: (await import("./pages")).AdminGroupsPage }),
-      },
-      {
-        path: "admin/workloads",
-        lazy: async () => ({ Component: (await import("./pages")).AdminWorkloadsPage }),
-      },
-      {
-        path: "admin/audit",
-        lazy: async () => ({ Component: (await import("./pages")).AuditPage }),
-      },
-      {
-        path: "admin/attribution",
-        lazy: async () => ({ Component: (await import("./pages")).AdminAttributionPage }),
+        id: "managed",
+        children: [
+          {
+            path: "usage/sessions",
+            lazy: async () => ({ Component: (await import("./pages")).UsageSessionsPage }),
+          },
+          {
+            path: "team-usage",
+            lazy: async () => ({ Component: (await import("./pages")).TeamUsagePage }),
+          },
+          {
+            path: "approvals",
+            lazy: async () => ({ Component: (await import("./pages")).ApprovalsPage }),
+          },
+          {
+            path: "allocations",
+            lazy: async () => ({ Component: (await import("./pages")).AllocationsPage }),
+          },
+          { path: "admin", lazy: async () => ({ Component: (await import("./pages")).AdminPage }) },
+          {
+            path: "admin/users",
+            lazy: async () => ({ Component: (await import("./pages")).AdminUsersPage }),
+          },
+          {
+            path: "admin/groups",
+            lazy: async () => ({ Component: (await import("./pages")).AdminGroupsPage }),
+          },
+          {
+            path: "admin/workloads",
+            lazy: async () => ({ Component: (await import("./pages")).AdminWorkloadsPage }),
+          },
+          {
+            path: "admin/audit",
+            lazy: async () => ({ Component: (await import("./pages")).AuditPage }),
+          },
+          {
+            path: "admin/attribution",
+            lazy: async () => ({ Component: (await import("./pages")).AdminAttributionPage }),
+          },
+        ],
       },
       { path: "*", Component: NotFoundPage },
     ],
@@ -129,41 +141,31 @@ export default function App() {
 
 const navItems = [
   { to: "/", label: "Overview", Icon: LayoutDashboard, end: true },
-  { to: "/usage", label: "Usage", Icon: BarChart3 },
+  { to: "/usage", label: "My Usage", Icon: BarChart3, end: true },
   { to: "/requests", label: "My requests", Icon: ClipboardList },
 ];
 
 function AppShell() {
   const user = useSession()!;
-  const location = useLocation();
-  const showApprovals = user.role === "manager" || user.role === "admin";
-  const showAdmin = user.role === "admin";
-  const links = [
-    ...navItems,
-    ...(showApprovals ? [{ to: "/team-usage", label: "Team usage", Icon: Users }] : []),
-    ...(showApprovals ? [{ to: "/approvals", label: "Approvals", Icon: CheckCheck }] : []),
-    ...(user.role === "manager"
-      ? [{ to: "/allocations", label: "Team budget", Icon: WalletCards }]
-      : []),
-    ...(showAdmin ? [{ to: "/admin", label: "Administration", Icon: Settings2 }] : []),
-  ];
-  const routeTitles: Record<string, string> = {
-    "/usage/sessions": "Sessions",
-    "/admin/attribution": "Spend attribution",
-    "/admin/users": "People",
-    "/admin/groups": "Groups",
-    "/admin/workloads": "Agents and applications",
-    "/admin/audit": "Audit history",
-  };
-  const title =
-    routeTitles[location.pathname] ??
-    links.find((item) => item.to === location.pathname)?.label ??
-    "Overview";
+  const matches = useMatches();
+  const canManage = user.role === "manager" || user.role === "admin";
+  const managed = canManage && matches.some((match) => match.id === "managed");
+  const scope = user.role === "admin" ? "Organization" : "Team";
+  const home = managed ? "/team-usage" : "/";
+  const links = managed
+    ? [
+        { to: "/team-usage", label: `${scope} usage`, Icon: Users, end: true },
+        { to: "/approvals", label: "Approvals", Icon: CheckCheck, end: true },
+        user.role === "manager"
+          ? { to: "/allocations", label: "Team budget", Icon: WalletCards, end: true }
+          : { to: "/admin", label: "Administration", Icon: Settings2, end: false },
+      ]
+    : navItems;
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <a className="brand" href="/" aria-label="Agentgateway Budget home">
+        <Link className="brand" to={home} aria-label="Agentgateway Budget home">
           <span className="brand-mark">
             <Activity size={20} strokeWidth={2.4} />
           </span>
@@ -171,13 +173,16 @@ function AppShell() {
             <strong>agentgateway</strong>
             <small>budget control</small>
           </span>
-        </a>
+        </Link>
+        <div className="nav-scope">{managed ? scope : "Personal"}</div>
         <nav className="primary-nav" aria-label="Main navigation">
           {links.map(({ to, label, Icon, end }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
+              aria-label={label}
+              title={label}
               className={({ isActive }) => `nav-link${isActive ? " is-active" : ""}`}
             >
               <Icon size={18} strokeWidth={1.9} />
@@ -186,7 +191,7 @@ function AppShell() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <a className="profile-link" href="/auth/logout">
+          <a className="profile-link" aria-label="Sign out" href="/auth/logout">
             <span className="avatar">{initials(user)}</span>
             <span className="profile-copy">
               <strong>{user.display_name || user.email || user.subject}</strong>
@@ -198,9 +203,18 @@ function AppShell() {
       </aside>
       <div className="content-shell">
         <header className="topbar">
-          <div className="breadcrumbs">
-            <strong>{title}</strong>
-          </div>
+          {canManage ? (
+            <nav className="workspace-switch" aria-label="Workspace">
+              <Link to="/" aria-current={!managed ? "true" : undefined}>
+                Personal
+              </Link>
+              <Link to="/team-usage" aria-current={managed ? "true" : undefined}>
+                {scope}
+              </Link>
+            </nav>
+          ) : (
+            <strong className="personal-workspace">Personal</strong>
+          )}
           <div className="topbar-right">
             <a
               className="api-docs-link"
@@ -214,7 +228,7 @@ function AppShell() {
             <span className="topbar-avatar">{initials(user)}</span>
           </div>
         </header>
-        <main className="page-content">
+        <main key={home} className="page-content">
           <Outlet />
         </main>
         <nav className="mobile-nav" aria-label="Mobile navigation">

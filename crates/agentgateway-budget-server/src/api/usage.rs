@@ -469,14 +469,14 @@ pub(crate) async fn usage_sessions(
         ));
     }
     let (start, end) = usage_window(query.start, query.end, 366)?;
-    let rows = sqlx::query("SELECT session_id,count(*)::BIGINT AS event_count,sum(cost_minor)::BIGINT AS spent_minor,min(occurred_at) AS first_seen,max(occurred_at) AS last_seen,sum(input_tokens)::BIGINT AS input_tokens,sum(output_tokens)::BIGINT AS output_tokens FROM usage_events WHERE identity_type=$1 AND identity=$2 AND occurred_at >= $3 AND occurred_at <= $4 GROUP BY session_id ORDER BY max(occurred_at) DESC NULLS LAST")
+    let rows = sqlx::query("SELECT session_id,count(*)::BIGINT AS event_count,sum(cost_minor)::FLOAT8 AS spent_minor,min(occurred_at) AS first_seen,max(occurred_at) AS last_seen,sum(input_tokens)::BIGINT AS input_tokens,sum(output_tokens)::BIGINT AS output_tokens FROM usage_events WHERE identity_type=$1 AND identity=$2 AND occurred_at >= $3 AND occurred_at <= $4 GROUP BY session_id ORDER BY max(occurred_at) DESC NULLS LAST")
         .bind(&query.identity_type).bind(&query.identity).bind(start).bind(end).fetch_all(&state.db).await?;
     Ok(Json(json!(
         rows.into_iter()
             .map(|row| json!({
                 "session_id": row.get::<Option<String>, _>("session_id"),
                 "event_count": row.get::<i64, _>("event_count"),
-                "spent_minor": row.get::<i64, _>("spent_minor"),
+                "spent_minor": row.get::<f64, _>("spent_minor"),
                 "first_seen": row.get::<DateTime<Utc>, _>("first_seen"),
                 "last_seen": row.get::<DateTime<Utc>, _>("last_seen"),
                 "input_tokens": row.get::<i64, _>("input_tokens"),
@@ -496,7 +496,7 @@ pub(crate) async fn usage_summary(
     require_role(&actor, &["member", "manager", "admin"])?;
     let (start, end) = usage_window(query.start, query.end, 366)?;
     let row = sqlx::query(
-        "SELECT COALESCE(sum(e.cost_minor),0)::BIGINT AS spent_minor, count(*)::BIGINT AS event_count, \
+        "SELECT COALESCE(sum(e.cost_minor),0)::FLOAT8 AS spent_minor, count(*)::BIGINT AS event_count, \
          (count(DISTINCT e.identity) FILTER (WHERE e.identity_type='human'))::BIGINT AS user_count, \
          (count(DISTINCT e.identity) FILTER (WHERE e.identity_type<>'human'))::BIGINT AS workload_identity_count, \
          (count(DISTINCT e.identity) FILTER (WHERE e.identity_type='agent'))::BIGINT AS agent_count, \
@@ -527,7 +527,7 @@ pub(crate) async fn usage_summary(
         "start": start,
         "end": end,
         "currency": state.config.currency,
-        "spent_minor": row.get::<i64, _>("spent_minor"),
+        "spent_minor": row.get::<f64, _>("spent_minor"),
         "event_count": row.get::<i64, _>("event_count"),
         "user_count": row.get::<i64, _>("user_count"),
         "workload_identity_count": row.get::<i64, _>("workload_identity_count"),
@@ -560,7 +560,7 @@ pub(crate) async fn usage_models(
         ));
     }
     let rows = sqlx::query(
-        "SELECT e.provider,e.model,sum(e.cost_minor)::BIGINT AS spent_minor, \
+        "SELECT e.provider,e.model,sum(e.cost_minor)::FLOAT8 AS spent_minor, \
          count(*)::BIGINT AS event_count,sum(e.input_tokens)::BIGINT AS input_tokens, \
          sum(e.output_tokens)::BIGINT AS output_tokens, \
          sum(e.cached_input_tokens)::BIGINT AS cached_input_tokens, \
@@ -593,7 +593,7 @@ pub(crate) async fn usage_models(
             json!({
                 "provider": row.get::<String, _>("provider"),
                 "model": row.get::<String, _>("model"),
-                "spent_minor": row.get::<i64, _>("spent_minor"),
+                "spent_minor": row.get::<f64, _>("spent_minor"),
                 "event_count": row.get::<i64, _>("event_count"),
                 "input_tokens": input_tokens,
                 "uncached_input_tokens": input_tokens - cached_input_tokens - cache_write_input_tokens,
@@ -627,7 +627,7 @@ pub(crate) async fn usage_timeseries(
     let (start, end) = usage_window(query.start, query.end, max_days)?;
     let rows = sqlx::query(
         "SELECT date_trunc($1,e.occurred_at AT TIME ZONE $10) AT TIME ZONE $10 AS bucket, e.harness, e.provider, e.model, \
-         sum(e.cost_minor)::BIGINT AS spent_minor, count(*)::BIGINT AS event_count, \
+         sum(e.cost_minor)::FLOAT8 AS spent_minor, count(*)::BIGINT AS event_count, \
          sum(e.input_tokens)::BIGINT AS input_tokens, sum(e.output_tokens)::BIGINT AS output_tokens, \
          sum(e.cached_input_tokens)::BIGINT AS cached_input_tokens, \
          sum(e.cache_write_input_tokens)::BIGINT AS cache_write_input_tokens \
@@ -658,7 +658,7 @@ pub(crate) async fn usage_timeseries(
                     "harness": row.get::<String, _>("harness"),
                     "provider": row.get::<String, _>("provider"),
                     "model": row.get::<String, _>("model"),
-                    "spent_minor": row.get::<i64, _>("spent_minor"),
+                    "spent_minor": row.get::<f64, _>("spent_minor"),
                     "event_count": row.get::<i64, _>("event_count"),
                     "input_tokens": row.get::<i64, _>("input_tokens"),
                     "output_tokens": row.get::<i64, _>("output_tokens"),
@@ -704,7 +704,7 @@ pub(crate) async fn user_usage(
     let (start, end) = usage_window(query.start, query.end, 366)?;
     let rows = sqlx::query(
         "SELECT date_trunc('day',e.occurred_at) AS day, e.harness, e.provider, e.model, \
-         sum(e.cost_minor)::BIGINT AS spent_minor, count(*)::BIGINT AS event_count, \
+         sum(e.cost_minor)::FLOAT8 AS spent_minor, count(*)::BIGINT AS event_count, \
          sum(e.input_tokens)::BIGINT AS input_tokens, sum(e.output_tokens)::BIGINT AS output_tokens, \
          sum(e.cached_input_tokens)::BIGINT AS cached_input_tokens, \
          sum(e.cache_write_input_tokens)::BIGINT AS cache_write_input_tokens \
@@ -729,7 +729,7 @@ pub(crate) async fn user_usage(
                 "harness": row.get::<String, _>("harness"),
                 "provider": row.get::<String, _>("provider"),
                 "model": row.get::<String, _>("model"),
-                "spent_minor": row.get::<i64, _>("spent_minor"),
+                "spent_minor": row.get::<f64, _>("spent_minor"),
                 "event_count": row.get::<i64, _>("event_count"),
                 "input_tokens": row.get::<i64, _>("input_tokens"),
                 "output_tokens": row.get::<i64, _>("output_tokens"),
@@ -769,7 +769,7 @@ pub(crate) async fn usage_users(
         ));
     }
     let rows = sqlx::query(
-        "SELECT e.identity_type,e.identity,CASE WHEN e.identity_type='human' THEN e.identity END AS subject, p.name, COALESCE(p.email,'') AS email, sum(e.cost_minor)::BIGINT AS spent_minor, \
+        "SELECT e.identity_type,e.identity,CASE WHEN e.identity_type='human' THEN e.identity END AS subject, p.name, COALESCE(p.email,'') AS email, sum(e.cost_minor)::FLOAT8 AS spent_minor, \
          count(*)::BIGINT AS event_count, count(DISTINCT e.harness)::BIGINT AS harness_count, \
          sum(e.input_tokens)::BIGINT AS input_tokens, sum(e.output_tokens)::BIGINT AS output_tokens, \
          sum(e.cached_input_tokens)::BIGINT AS cached_input_tokens, \
@@ -806,7 +806,7 @@ pub(crate) async fn usage_users(
                 "name": row.get::<String, _>("name"),
                 "subject": row.get::<Option<String>, _>("subject"),
                 "email": row.get::<String, _>("email"),
-                "spent_minor": row.get::<i64, _>("spent_minor"),
+                "spent_minor": row.get::<f64, _>("spent_minor"),
                 "event_count": row.get::<i64, _>("event_count"),
                 "harness_count": row.get::<i64, _>("harness_count"),
                 "input_tokens": row.get::<i64, _>("input_tokens"),
@@ -847,7 +847,7 @@ pub(crate) async fn workload_identity_usage(
         ));
     }
     let (start, end) = usage_window(query.start, query.end, 366)?;
-    let rows = sqlx::query("SELECT date_trunc('day',occurred_at) AS day,harness,provider,model,sum(cost_minor)::BIGINT AS spent_minor,count(*)::BIGINT AS event_count,sum(input_tokens)::BIGINT AS input_tokens,sum(output_tokens)::BIGINT AS output_tokens,sum(cached_input_tokens)::BIGINT AS cached_input_tokens,sum(cache_write_input_tokens)::BIGINT AS cache_write_input_tokens FROM usage_events WHERE identity_type IN ('agent','application') AND identity=$1 AND occurred_at >= $2 AND occurred_at <= $3 AND ($4::text IS NULL OR harness=$4) AND ($5::text IS NULL OR provider=$5) AND ($6::text IS NULL OR model=$6) GROUP BY 1,harness,provider,model ORDER BY 1 DESC,harness,provider,model")
+    let rows = sqlx::query("SELECT date_trunc('day',occurred_at) AS day,harness,provider,model,sum(cost_minor)::FLOAT8 AS spent_minor,count(*)::BIGINT AS event_count,sum(input_tokens)::BIGINT AS input_tokens,sum(output_tokens)::BIGINT AS output_tokens,sum(cached_input_tokens)::BIGINT AS cached_input_tokens,sum(cache_write_input_tokens)::BIGINT AS cache_write_input_tokens FROM usage_events WHERE identity_type IN ('agent','application') AND identity=$1 AND occurred_at >= $2 AND occurred_at <= $3 AND ($4::text IS NULL OR harness=$4) AND ($5::text IS NULL OR provider=$5) AND ($6::text IS NULL OR model=$6) GROUP BY 1,harness,provider,model ORDER BY 1 DESC,harness,provider,model")
         .bind(&identity).bind(start).bind(end).bind(query.harness.as_deref()).bind(query.provider.as_deref()).bind(query.model.as_deref())
         .fetch_all(&state.db).await?;
     Ok(Json(
@@ -858,7 +858,7 @@ pub(crate) async fn workload_identity_usage(
                     "harness": row.get::<String,_>("harness"),
                     "provider": row.get::<String,_>("provider"),
                     "model": row.get::<String,_>("model"),
-                    "spent_minor": row.get::<i64,_>("spent_minor"),
+                    "spent_minor": row.get::<f64,_>("spent_minor"),
                     "event_count": row.get::<i64,_>("event_count"),
                     "input_tokens": row.get::<i64,_>("input_tokens"),
                     "output_tokens": row.get::<i64,_>("output_tokens"),

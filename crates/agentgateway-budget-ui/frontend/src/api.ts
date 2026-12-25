@@ -38,13 +38,16 @@ export function jsonBody(value: unknown): RequestInit {
   return { method: "POST", body: JSON.stringify(value) };
 }
 
-export function dateWindow(days: number): { start: string; end: string } {
+export function dateWindow(days: number | "month"): { start: string; end: string } {
   const end = new Date();
-  const start = new Date(end.getTime() - days * 24 * 60 * 60 * 1000);
+  const start =
+    days === "month"
+      ? new Date(end.getFullYear(), end.getMonth(), 1)
+      : new Date(end.getTime() - days * 24 * 60 * 60 * 1000);
   return { start: start.toISOString(), end: end.toISOString() };
 }
 
-export function withRange(path: string, days: number, extra = ""): string {
+export function withRange(path: string, days: number | "month", extra = ""): string {
   const { start, end } = dateWindow(days);
   const params = new URLSearchParams({ start, end });
   if (extra) {
@@ -57,8 +60,7 @@ export function withRange(path: string, days: number, extra = ""): string {
 export function formatMinor(value: number, currency: string): string {
   const amount = value / 100;
   // Preserve sub-cent spend in tables/cards instead of making non-zero values look free.
-  const digits =
-    amount === 0 ? 2 : Math.min(9, Math.max(2, Math.ceil(-Math.log10(Math.abs(amount))) + 1));
+  const digits = amount !== 0 && Math.abs(amount) < 0.01 ? 11 : 2;
   try {
     return new Intl.NumberFormat(undefined, {
       style: "currency",

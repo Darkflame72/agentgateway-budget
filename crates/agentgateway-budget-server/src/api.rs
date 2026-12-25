@@ -130,22 +130,21 @@ pub(crate) async fn budget(
             .bind(&user.subject)
             .fetch_one(&state.db)
             .await?;
-    let user_spent_total: String = sqlx::query_scalar(
-        "SELECT COALESCE(sum(cost_minor::numeric),0)::text FROM usage_events WHERE subject=$1 AND month_key=$2",
+    let user_spent: f64 = sqlx::query_scalar(
+        "SELECT COALESCE(sum(cost_minor),0)::FLOAT8 FROM usage_events WHERE subject=$1 AND month_key=$2",
     )
     .bind(&user.subject)
     .bind(month)
     .fetch_one(&state.db)
     .await?;
-    let user_spent = checked_minor_total(&user_spent_total)?;
     let group = if let Some(group_id) = user.group_id {
-        let row = sqlx::query("SELECT g.monthly_cap_minor, COALESCE(sum(u.cost_minor::numeric),0)::text AS spent \
+        let row = sqlx::query("SELECT g.monthly_cap_minor, COALESCE(sum(u.cost_minor),0)::FLOAT8 AS spent \
              FROM groups g LEFT JOIN usage_events u ON u.group_id=g.id AND u.month_key=$2 WHERE g.id=$1 GROUP BY g.id")
             .bind(group_id).bind(month).fetch_optional(&state.db).await?;
         match row {
             Some(r) => Some((
                 r.get::<i64, _>("monthly_cap_minor"),
-                checked_minor_total(&r.get::<String, _>("spent"))?,
+                r.get::<f64, _>("spent"),
             )),
             None => None,
         }

@@ -27,6 +27,7 @@ describe("workspace navigation", () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const path = String(input);
         if (path === "/api/me") return response(member);
+        if (path.startsWith("/api/users/demo-user-001/usage")) return response([]);
         if (path === "/api/budget")
           return response({
             currency: "USD",
@@ -74,9 +75,146 @@ describe("workspace navigation", () => {
     expect(screen.getByRole("navigation", { name: "Main navigation" })).toHaveTextContent(
       "My requests",
     );
+    expect(screen.getByRole("navigation", { name: "Main navigation" })).toHaveTextContent(
+      "My Usage",
+    );
     expect(screen.queryByRole("link", { name: "Approvals" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Administration" })).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText("Top models")).toBeInTheDocument());
+    expect(screen.queryByRole("navigation", { name: "Workspace" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("My top models")).toBeInTheDocument());
+  });
+
+  it("keeps the manager's own activity separate from team usage and allocations", async () => {
+    const original = fetch;
+    const get = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/me") return response({ ...member, role: "manager", group_id: "team-1" });
+      if (path === "/api/budget")
+        return response({
+          currency: "USD",
+          user_spent_minor: 123,
+          user_limit_minor: 5000,
+          group_spent_minor: 98765,
+          group_limit_minor: 100000,
+        });
+      if (path.startsWith("/api/users/demo-user-001/usage"))
+        return response([
+          {
+            day: "2026-01-01",
+            provider: "demo",
+            model: "my-model",
+            harness: "browser",
+            event_count: 17,
+            input_tokens: 25,
+            output_tokens: 8,
+            spent_minor: 123,
+            cached_input_tokens: 0,
+            cache_write_input_tokens: 0,
+          },
+        ]);
+      if (path.startsWith("/api/usage/identities"))
+        return response({ items: [], offset: 0, limit: 100, has_more: false });
+      if (path === "/api/groups/team-1/allocations")
+        return response({ name: "Design", monthly_cap_minor: 100000, members: [] });
+      return original(input);
+    });
+    vi.stubGlobal("fetch", get);
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText("my-model");
+    expect(screen.getByText("17")).toBeInTheDocument();
+    expect(screen.queryByText(/987\.65/)).not.toBeInTheDocument();
+    expect(get.mock.calls.some(([path]) => String(path).startsWith("/api/usage/"))).toBe(false);
+    expect(screen.queryByRole("link", { name: "Approvals" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Team" }));
+    await screen.findByRole("heading", { name: "Team usage" });
+    expect(screen.queryByText("Personal spend")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "My requests" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Administration" })).not.toBeInTheDocument();
+    const nav = within(screen.getByRole("navigation", { name: "Main navigation" }));
+    await user.click(nav.getByRole("link", { name: "Team budget" }));
+    expect(await screen.findByText(/987\.65/)).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Personal" }));
+    await screen.findByRole("heading", { name: "Overview" });
+  });
+
+  it("opens a sub-cent application breakdown for the selected team period", async () => {
+    const original = fetch;
+    const row = {
+      identity_type: "application",
+      identity: "agentgateway/llm",
+      name: "LLM traffic",
+      event_count: 2,
+      input_tokens: 32,
+      output_tokens: 9,
+      spent_minor: 0.00372,
+    };
+    const requests: URL[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), window.location.origin);
+        requests.push(url);
+        if (url.pathname === "/api/me") return response({ ...member, role: "admin" });
+        if (url.pathname === "/api/usage/identities")
+          return response({
+            items: url.searchParams.get("identity_type") === "application" ? [row] : [],
+            offset: 0,
+            limit: 100,
+            has_more: false,
+          });
+        if (url.pathname === "/api/workload-identities/agentgateway%2Fllm/usage")
+          return response([
+            {
+              ...row,
+              provider: "demo",
+              model: "sample-model",
+              day: "2026-01-01",
+              harness: "gateway",
+              cached_input_tokens: 0,
+              cache_write_input_tokens: 0,
+            },
+          ]);
+        if (url.pathname === "/api/usage/sessions")
+          return response([
+            { ...row, session_id: null, first_seen: "2026-01-01", last_seen: "2026-01-01" },
+          ]);
+        return original(input);
+      }),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+    const nav = within(await screen.findByRole("navigation", { name: "Main navigation" }));
+    expect(screen.queryByText("Organization request cost")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Organization" }));
+    expect(await screen.findByRole("heading", { name: "Organization usage" })).toBeInTheDocument();
+    expect(nav.queryByRole("link", { name: "My Usage" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("tab", { name: "Applications" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Date range" }), "7");
+    const link = await screen.findByRole("link", { name: "View spend breakdown for LLM traffic" });
+    expect(link.closest("tr")).toHaveTextContent("0.000037");
+    await user.click(link);
+    expect(await screen.findByRole("button", { name: "sample-model" })).toBeInTheDocument();
+    expect(await screen.findByText("No session ID")).toBeInTheDocument();
+    const list = requests.filter((url) => url.pathname === "/api/usage/identities").at(-1)!;
+    const details = requests.filter(
+      (url) =>
+        url.pathname.includes("agentgateway%2Fllm") || url.pathname === "/api/usage/sessions",
+    );
+    expect(details).toHaveLength(2);
+    for (const url of details) {
+      expect(url.searchParams.get("start")).toBe(list.searchParams.get("start"));
+      expect(url.searchParams.get("end")).toBe(list.searchParams.get("end"));
+    }
+    expect(screen.getByRole("link", { name: "Organization" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    await user.click(screen.getByRole("link", { name: "Personal" }));
+    await user.click(nav.getByRole("link", { name: "My Usage" }));
+    expect(await screen.findByRole("heading", { name: "My Usage" })).toBeInTheDocument();
+    await user.click(nav.getByRole("link", { name: "Overview" }));
+    await screen.findByRole("heading", { name: "Overview" });
   });
 
   it("makes large people and group directories searchable and paginated", async () => {
@@ -98,14 +236,25 @@ describe("workspace navigation", () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const path = String(input);
         if (path === "/api/me") return response({ ...member, role: "admin" });
+        if (path.startsWith("/api/users/demo-user-001/usage")) return response([]);
+        if (path.startsWith("/api/usage/identities"))
+          return response({ items: [], limit: 100, offset: 0, has_more: false });
         if (path === "/api/groups") return response(groups);
         if (path === "/api/users") return response(users);
         if (path.startsWith("/api/workload-identities"))
           return response({
-            items: [],
+            items: [
+              {
+                identity: "agentgateway/llm",
+                name: "LLM traffic",
+                identity_type: "application",
+                baseline_minor: 0,
+                active: true,
+              },
+            ],
             limit: 25,
             offset: 0,
-            total: 0,
+            total: 1,
             has_more: false,
             group_counts: [],
           });
@@ -143,6 +292,9 @@ describe("workspace navigation", () => {
     const user = userEvent.setup();
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Administration" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Organization" }));
+    expect(await screen.findByText("Organization request cost")).toBeInTheDocument();
     await user.click(
       within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("link", {
         name: "Administration",
@@ -191,6 +343,10 @@ describe("workspace navigation", () => {
     expect(
       await screen.findByRole("heading", { name: "Register an agent or application" }),
     ).toBeInTheDocument();
+    expect(await screen.findByText("No budget for this app")).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton", { name: "Monthly budget for LLM traffic" })).toHaveValue(
+      null,
+    );
     expect(
       screen.getByRole("heading", { name: "Agents and applications", level: 1 }),
     ).toBeInTheDocument();

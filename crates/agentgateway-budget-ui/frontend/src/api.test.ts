@@ -7,6 +7,8 @@ describe("formatMinor", () => {
   });
 
   it("does not hide non-zero sub-cent spend", () => {
+    expect(formatMinor(0.000000001, "USD")).toContain("0.00000000001");
+    expect(formatMinor(0.00372, "USD")).toContain("0.0000372");
     expect(formatMinor(0.01, "USD")).toContain("0.0001");
     expect(formatMinor(0.1, "USD")).toContain("0.001");
   });

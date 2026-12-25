@@ -10,7 +10,6 @@ import {
   Check,
   ChevronDown,
   ClipboardList,
-  CircleDollarSign,
   Clock3,
   Layers3,
   Search,
@@ -37,7 +36,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { api, formatCount, formatMinor, getDisplayTimezone, withRange } from "./api";
+import { api, dateWindow, formatCount, formatMinor, getDisplayTimezone, withRange } from "./api";
 import {
   EmptyBlock,
   ErrorBlock,
@@ -62,30 +61,38 @@ import type {
   WorkloadIdentity,
 } from "./types";
 
-type RangeDays = 7 | 30 | 90;
-const rangeOptions: RangeDays[] = [7, 30, 90];
+const rangeOptions = ["month", 7, 30, 90] as const;
+type UsagePeriod = (typeof rangeOptions)[number];
+
+function usagePeriod(value: string | null): UsagePeriod {
+  return rangeOptions.find((period) => String(period) === value) ?? "month";
+}
+
+function personalTotals(usageRows: DailyUsage[]) {
+  return usageRows.reduce(
+    (acc, row) => ({
+      spent_minor: acc.spent_minor + row.spent_minor,
+      event_count: acc.event_count + row.event_count,
+      input_tokens: acc.input_tokens + row.input_tokens,
+      output_tokens: acc.output_tokens + row.output_tokens,
+    }),
+    { spent_minor: 0, event_count: 0, input_tokens: 0, output_tokens: 0 },
+  );
+}
 
 export function OverviewPage() {
-  const monthRange = useMemo(() => {
-    const start = new Date();
-    start.setDate(1);
-    start.setHours(0, 0, 0, 0);
-    const params = new URLSearchParams({
-      start: start.toISOString(),
-      end: new Date().toISOString(),
-    });
-    return params.toString();
-  }, []);
-  const summaryPath = useMemo(() => `/api/usage/summary?${monthRange}`, [monthRange]);
-  const seriesPath = useMemo(() => `/api/usage/timeseries?${monthRange}&bucket=day`, [monthRange]);
-  const modelsPath = useMemo(() => `/api/usage/models?${monthRange}&limit=5`, [monthRange]);
+  const user = useSession()!;
+  const seriesPath = useMemo(
+    () => withRange(`/api/users/${encodeURIComponent(user.subject)}/usage`, "month"),
+    [user.subject],
+  );
   const budget = useRemote<Budget>("/api/budget");
-  const summary = useRemote<UsageSummary>(summaryPath);
-  const series = useRemote<UsageBucket[]>(seriesPath);
-  const models = useRemote<{ items: ModelUsage[] }>(modelsPath);
+  const series = useRemote<DailyUsage[]>(seriesPath);
+  const totals = personalTotals(series.data ?? []);
   const requests = useRemote<BudgetRequest[]>("/api/budget-requests");
   const daily = useMemo(() => aggregateDays(series.data ?? []), [series.data]);
-  const currency = budget.data?.currency ?? summary.data?.currency ?? "USD";
+  const models = useMemo(() => aggregateModels(series.data ?? []), [series.data]);
+  const currency = budget.data?.currency ?? "USD";
   const pendingCount = (requests.data ?? []).filter(
     (request) => request.status === "pending",
   ).length;
@@ -93,10 +100,10 @@ export function OverviewPage() {
     <>
       <PageHeading
         title="Overview"
-        description="Your monthly AI request cost, usage signals, and pending budget requests."
+        description={`Monthly budget and usage for ${user.email || user.display_name || user.subject}.`}
         right={
-          <Link className="button button--quiet" to="/usage">
-            <BarChart3 size={16} /> View usage <ArrowUpRight size={15} />
+          <Link className="button button--quiet" to="/usage?days=month">
+            <BarChart3 size={16} /> My Usage <ArrowUpRight size={15} />
           </Link>
         }
       />
@@ -109,37 +116,33 @@ export function OverviewPage() {
         />
         <div className="stat-stack">
           <StatCard
-            Icon={CircleDollarSign}
-            label="Request cost · month to date"
-            value={summary.data ? formatMinor(summary.data.spent_minor, currency) : "—"}
-            detail="Reported request cost against your monthly limit"
+            Icon={Activity}
+            label="My AI requests"
+            value={series.data ? formatCount(totals.event_count) : "—"}
+            detail="Completed this month"
             tone="blue"
-            loading={summary.loading}
-            error={summary.error}
+            loading={series.loading}
+            error={series.error}
           />
           <StatCard
-            Icon={Activity}
-            label="Requests · month to date"
-            value={summary.data ? formatCount(summary.data.event_count) : "—"}
-            detail="Completed AI requests"
-            tone="violet"
-            loading={summary.loading}
-            error={summary.error}
+            Icon={Layers3}
+            label="My tokens"
+            value={series.data ? formatCount(totals.input_tokens + totals.output_tokens) : "—"}
+            detail={`${formatCount(totals.input_tokens)} in · ${formatCount(totals.output_tokens)} out`}
+            tone="mint"
+            loading={series.loading}
+            error={series.error}
           />
         </div>
         <div className="stat-stack">
           <StatCard
-            Icon={Layers3}
-            label="Token usage · month to date"
-            value={
-              summary.data
-                ? formatCount(summary.data.input_tokens + summary.data.output_tokens)
-                : "—"
-            }
-            detail={`${formatCount(summary.data?.input_tokens ?? 0)} in · ${formatCount(summary.data?.output_tokens ?? 0)} out`}
-            tone="mint"
-            loading={summary.loading}
-            error={summary.error}
+            Icon={Bot}
+            label="My models"
+            value={series.data ? formatCount(models.length) : "—"}
+            detail="Distinct models this month"
+            tone="violet"
+            loading={series.loading}
+            error={series.error}
           />
           <StatCard
             Icon={pendingCount > 0 ? Clock3 : BadgeCheck}
@@ -160,8 +163,8 @@ export function OverviewPage() {
       <section className="content-grid overview-charts">
         <Panel className="trend-panel">
           <SectionHeading
-            title="Monthly reported request cost"
-            detail="Reported request cost, budget limit, and month-end estimate"
+            title="My monthly spend"
+            detail="Personal request cost, budget limit and month-end estimate"
             action={
               <Link className="inline-link" to="/usage">
                 Explore usage <ArrowUpRight size={14} />
@@ -188,21 +191,21 @@ export function OverviewPage() {
         </Panel>
         <Panel className="model-panel">
           <SectionHeading
-            title="Top models"
-            detail="Reported request cost by provider and model"
+            title="My top models"
+            detail="Personal spend by provider and model this month"
             action={
               <Link className="icon-link" aria-label="View all usage" to="/usage">
                 <ArrowUpRight size={16} />
               </Link>
             }
           />
-          {models.loading ? (
+          {series.loading ? (
             <LoadingBlock label="Loading models…" />
-          ) : models.error ? (
-            <ErrorBlock message={models.error} onRetry={models.refresh} />
-          ) : models.data?.items.length ? (
+          ) : series.error ? (
+            <ErrorBlock message={series.error} onRetry={series.refresh} />
+          ) : models.length ? (
             <div className="mini-model-list">
-              {models.data.items.slice(0, 4).map((item, index) => (
+              {models.slice(0, 4).map((item, index) => (
                 <Link
                   className="mini-model-row"
                   key={`${item.provider}-${item.model}`}
@@ -234,7 +237,7 @@ export function OverviewPage() {
 
       <Panel className="recent-panel">
         <SectionHeading
-          title="Recent budget requests"
+          title="My recent budget requests"
           detail="Keep track of changes to your monthly budget"
           action={
             <Link className="inline-link" to="/requests">
@@ -287,6 +290,7 @@ export function AllocationsPage() {
     user.group_id ? `/api/groups/${encodeURIComponent(user.group_id)}/allocations` : "",
   );
   const budget = useRemote<Budget>("/api/budget");
+  const currency = budget.data?.currency ?? "USD";
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -334,14 +338,25 @@ export function AllocationsPage() {
               title={team.data.name}
               detail="The administrator sets this team budget. Your allocations must fit inside it."
             />
-            <div className="budget-amount">
-              {formatMinor(allocated, budget.data?.currency ?? "USD")}{" "}
-              <span>
-                allocated of{" "}
-                {formatMinor(team.data.monthly_cap_minor, budget.data?.currency ?? "USD")}
-              </span>
-            </div>
-            <div className="table-wrap">
+            <dl className="team-budget-totals">
+              <div>
+                <dt>Monthly team limit</dt>
+                <dd>{formatMinor(team.data.monthly_cap_minor, currency)}</dd>
+              </div>
+              <div>
+                <dt>Allocated to people</dt>
+                <dd>{formatMinor(allocated, currency)}</dd>
+              </div>
+              <div>
+                <dt>Team spend this month</dt>
+                <dd>
+                  {budget.data?.group_spent_minor != null
+                    ? formatMinor(budget.data.group_spent_minor, currency)
+                    : "—"}
+                </dd>
+              </div>
+            </dl>
+            <div className="table-scroll">
               <table>
                 <thead>
                   <tr>
@@ -358,7 +373,7 @@ export function AllocationsPage() {
                     return (
                       <tr key={member.subject}>
                         <td>{member.display_name || member.email || member.subject}</td>
-                        <td>{formatMinor(effective(member), budget.data?.currency ?? "USD")}</td>
+                        <td>{formatMinor(effective(member), currency)}</td>
                         <td>
                           <label className="sr-only" htmlFor={`allocation-${member.subject}`}>
                             Monthly allocation for {member.display_name || member.subject}
@@ -406,49 +421,8 @@ export function AllocationsPage() {
   );
 }
 
-export function UsagePage() {
-  const user = useSession()!;
-  const [range, setRange] = useState<RangeDays>(30);
-  const [harness, setHarness] = useState("");
-  const [provider, setProvider] = useState(
-    () => new URLSearchParams(window.location.search).get("provider") ?? "",
-  );
-  const [selectedModel, setSelectedModel] = useState<{ provider: string; model: string } | null>(
-    () => {
-      const query = new URLSearchParams(window.location.search);
-      const model = query.get("model");
-      const selectedProvider = query.get("provider");
-      return model && selectedProvider ? { provider: selectedProvider, model } : null;
-    },
-  );
-  const personalUsagePath = useMemo(
-    () => withRange(`/api/users/${encodeURIComponent(user.subject)}/usage`, range),
-    [user.subject, range],
-  );
-  const rawUsage = useRemote<DailyUsage[]>(personalUsagePath);
-  const budget = useRemote<Budget>("/api/budget");
-  const allRows = rawUsage.data ?? [];
-  const usageRows = allRows.filter(
-    (row) => (!harness || row.harness === harness) && (!provider || row.provider === provider),
-  );
-  const seriesRows: UsageBucket[] = usageRows.map((row) => ({
-    ...row,
-    bucket: `${row.day}T00:00:00Z`,
-  }));
-  const daily = useMemo(() => aggregateDays(seriesRows), [rawUsage.data, harness, provider]);
-  const currency = budget.data?.currency ?? "USD";
-  const providers = unique(allRows.map((item) => item.provider));
-  const harnesses = unique(allRows.map((row) => row.harness));
-  const totals = usageRows.reduce(
-    (acc, row) => ({
-      spent_minor: acc.spent_minor + row.spent_minor,
-      event_count: acc.event_count + row.event_count,
-      input_tokens: acc.input_tokens + row.input_tokens,
-      output_tokens: acc.output_tokens + row.output_tokens,
-    }),
-    { spent_minor: 0, event_count: 0, input_tokens: 0, output_tokens: 0 },
-  );
-  const models = [
+function aggregateModels(usageRows: DailyUsage[]): ModelUsage[] {
+  return [
     ...usageRows
       .reduce((map, row) => {
         const key = `${row.provider}:${row.model}`;
@@ -476,6 +450,41 @@ export function UsagePage() {
       }, new Map<string, ModelUsage>())
       .values(),
   ].sort((a, b) => b.spent_minor - a.spent_minor);
+}
+
+export function UsagePage() {
+  const user = useSession()!;
+  const [range, setRange] = useState<UsagePeriod>(() =>
+    usagePeriod(new URLSearchParams(window.location.search).get("days")),
+  );
+  const [harness, setHarness] = useState("");
+  const [provider, setProvider] = useState(
+    () => new URLSearchParams(window.location.search).get("provider") ?? "",
+  );
+  const [selectedModel, setSelectedModel] = useState<{ provider: string; model: string } | null>(
+    () => {
+      const query = new URLSearchParams(window.location.search);
+      const model = query.get("model");
+      const selectedProvider = query.get("provider");
+      return model && selectedProvider ? { provider: selectedProvider, model } : null;
+    },
+  );
+  const personalUsagePath = useMemo(
+    () => withRange(`/api/users/${encodeURIComponent(user.subject)}/usage`, range),
+    [user.subject, range],
+  );
+  const rawUsage = useRemote<DailyUsage[]>(personalUsagePath);
+  const budget = useRemote<Budget>("/api/budget");
+  const allRows = rawUsage.data ?? [];
+  const usageRows = allRows.filter(
+    (row) => (!harness || row.harness === harness) && (!provider || row.provider === provider),
+  );
+  const daily = aggregateDays(usageRows);
+  const currency = budget.data?.currency ?? "USD";
+  const providers = unique(allRows.map((item) => item.provider));
+  const harnesses = unique(allRows.map((row) => row.harness));
+  const totals = personalTotals(usageRows);
+  const models = aggregateModels(usageRows);
   const harnessTotals = usageRows.reduce(
     (map, row) => map.set(row.harness, (map.get(row.harness) ?? 0) + row.spent_minor),
     new Map<string, number>(),
@@ -491,14 +500,12 @@ export function UsagePage() {
   return (
     <>
       <PageHeading
-        title="Usage"
-        description="Reported request costs and model usage for your personal scope. These are operational signals, not task outcomes or fully burdened Total Cost of AI."
+        title="My Usage"
+        description="Your request costs, tokens and models for the selected period."
         right={<RangeSelect value={range} onChange={setRange} />}
       />
       <div className="filter-bar">
-        <span className="filter-caption">
-          <CalendarDays size={16} /> Date range
-        </span>
+        <span className="filter-caption">Filter by</span>
         <div className="filter-divider" />
         <label className="filter-select">
           <span className="sr-only">Harness</span>
@@ -535,7 +542,6 @@ export function UsagePage() {
             Clear filters
           </button>
         )}
-        <span className="filter-scope">Personal scope</span>
       </div>
       <div className="metrics-grid usage-metrics">
         <MetricCard
@@ -575,7 +581,7 @@ export function UsagePage() {
         <Panel className="trend-panel analytics-trend">
           <SectionHeading
             title="Daily reported request cost"
-            detail="Reported in configured currency minor units"
+            detail={`Daily spend in ${currency}`}
           />
           {rawUsage.loading ? (
             <LoadingBlock label="Loading usage trend…" />
@@ -653,12 +659,14 @@ export function UsagePage() {
 }
 
 export function TeamUsagePage() {
-  const [range, setRange] = useState<RangeDays>(30);
-  const summaryPath = useMemo(() => withRange("/api/usage/summary", range), [range]);
-  const seriesPath = useMemo(
-    () => withRange("/api/usage/timeseries", range, "bucket=day"),
-    [range],
-  );
+  const user = useSession()!;
+  const [params, setParams] = useSearchParams();
+  const range = usagePeriod(params.get("days"));
+  const selected = params.get("category");
+  const category = selected === "application" || selected === "agent" ? selected : "human";
+  const period = useMemo(() => new URLSearchParams(dateWindow(range)).toString(), [range]);
+  const summaryPath = `/api/usage/summary?${period}`;
+  const seriesPath = `/api/usage/timeseries?${period}&bucket=day`;
   const summary = useRemote<UsageSummary>(summaryPath);
   const series = useRemote<UsageBucket[]>(seriesPath);
   const currency = summary.data?.currency ?? "USD";
@@ -671,14 +679,23 @@ export function TeamUsagePage() {
   return (
     <RoleGuard allow={["manager", "admin"]}>
       <PageHeading
-        title="Team usage"
-        description="Compare reported AI request costs and model usage across people, agents, applications, and harnesses."
-        right={<RangeSelect value={range} onChange={setRange} />}
+        title={user.role === "admin" ? "Organization usage" : "Team usage"}
+        description={
+          user.role === "admin"
+            ? "Organization-wide usage across people, bots and applications."
+            : "Usage across people, bots and applications in your team."
+        }
+        right={
+          <RangeSelect
+            value={range}
+            onChange={(days) => setParams({ days: String(days), category })}
+          />
+        }
       />
       <div className="metrics-grid usage-metrics">
         <MetricCard
           Icon={Banknote}
-          label="Team request cost"
+          label={user.role === "admin" ? "Organization request cost" : "Team request cost"}
           value={summary.data ? formatMinor(summary.data.spent_minor, currency) : "—"}
           detail="Reported for selected period"
           loading={summary.loading}
@@ -693,29 +710,38 @@ export function TeamUsagePage() {
           error={summary.error}
         />
         <MetricCard
-          Icon={Bot}
-          label="Bots"
-          value={summary.data ? formatCount(summary.data.agent_count) : "—"}
-          detail="Agent identities with usage"
+          Icon={Layers3}
+          label="Tokens"
+          value={
+            summary.data ? formatCount(summary.data.input_tokens + summary.data.output_tokens) : "—"
+          }
+          detail="Input and output"
           loading={summary.loading}
           error={summary.error}
         />
         <MetricCard
-          Icon={Users}
-          label="People"
-          value={summary.data ? formatCount(summary.data.user_count) : "—"}
-          detail="People with usage"
+          Icon={Bot}
+          label="Models used"
+          value={summary.data ? formatCount(summary.data.model_count) : "—"}
+          detail="Distinct models"
           loading={summary.loading}
           error={summary.error}
         />
       </div>
+      <TeamUsage
+        key={range + category}
+        summary={summary.loading || summary.error ? null : summary.data}
+        period={period}
+        currency={currency}
+        category={category}
+        onChange={(value) => setParams({ days: String(range), category: value })}
+      />
       <HarnessBreakdown
         items={harnessTotals}
         currency={currency}
         loading={series.loading}
         error={series.error}
       />
-      <TeamUsage key={range} range={range} filterQuery="" currency={currency} />
     </RoleGuard>
   );
 }
@@ -724,7 +750,19 @@ export function UsageSessionsPage() {
   const [params] = useSearchParams();
   const identityType = params.get("identity_type") ?? "";
   const identity = params.get("identity") ?? "";
+  const defaults = useMemo(() => dateWindow(30), []);
+  const start = params.get("start") ?? defaults.start;
+  const end = params.get("end") ?? defaults.end;
+  const period = new URLSearchParams({ start, end });
   const query = new URLSearchParams({ identity_type: identityType, identity });
+  const directory = identityType === "human" ? "users" : "workload-identities";
+  const usage = useRemote<DailyUsage[]>(
+    `/api/${directory}/${encodeURIComponent(identity)}/usage?${period}`,
+  );
+  const models = aggregateModels(usage.data ?? []);
+  const [selectedModel, setSelectedModel] = useState<{ provider: string; model: string } | null>(
+    null,
+  );
   const sessions = useRemote<
     {
       session_id: string | null;
@@ -735,15 +773,55 @@ export function UsageSessionsPage() {
       input_tokens: number;
       output_tokens: number;
     }[]
-  >(`/api/usage/sessions?${query}`);
+  >(`/api/usage/sessions?${query}&${period}`);
   const budget = useRemote<Budget>("/api/budget");
   const currency = budget.data?.currency ?? "USD";
   return (
     <RoleGuard allow={["member", "manager", "admin"]}>
       <PageHeading
-        title="Identity sessions"
-        description={`Session-attributed spend for ${identity || "the selected identity"}.`}
+        title="Spend breakdown"
+        description={`${identityType === "human" ? "Person" : identityType === "agent" ? "Bot" : "Application"}: ${identity} · ${new Date(start).toLocaleDateString()} – ${new Date(end).toLocaleDateString()}`}
       />
+      <Panel className="table-panel">
+        <SectionHeading
+          title="Spend by model"
+          detail="Select a model to see daily spend and token types."
+          action={
+            usage.data && (
+              <strong>
+                {formatMinor(
+                  models.reduce((sum, model) => sum + model.spent_minor, 0),
+                  currency,
+                )}
+              </strong>
+            )
+          }
+        />
+        {usage.loading ? (
+          <LoadingBlock label="Loading model details…" />
+        ) : usage.error ? (
+          <ErrorBlock message={usage.error} onRetry={usage.refresh} />
+        ) : models.length ? (
+          <ModelTable
+            items={models}
+            currency={currency}
+            selectedModel={selectedModel}
+            onSelect={setSelectedModel}
+          />
+        ) : (
+          <EmptyBlock title="No model usage" detail="No requests in this period." Icon={Bot} />
+        )}
+      </Panel>
+      {selectedModel && (
+        <ModelUsageBreakdown
+          model={selectedModel}
+          rows={(usage.data ?? []).filter(
+            (row) => row.provider === selectedModel.provider && row.model === selectedModel.model,
+          )}
+          currency={currency}
+          onClose={() => setSelectedModel(null)}
+        />
+      )}
       <Panel className="table-panel">
         <SectionHeading
           title="Sessions"
@@ -795,61 +873,54 @@ export function UsageSessionsPage() {
 }
 
 function TeamUsage({
-  range,
-  filterQuery,
+  summary,
+  period,
+  category,
+  onChange,
   currency,
 }: {
-  range: RangeDays;
-  filterQuery: string;
+  summary: UsageSummary | null;
+  period: string;
+  category: UserUsage["identity_type"];
+  onChange: (category: UserUsage["identity_type"]) => void;
   currency: string;
 }) {
   const [offset, setOffset] = useState(0);
-  const [category, setCategory] = useState<"human" | "agent" | "application">("human");
-  const path = useMemo(
-    () =>
-      withRange(
-        "/api/usage/identities",
-        range,
-        `limit=100&offset=${offset}&identity_type=${category}${filterQuery ? `&${filterQuery}` : ""}`,
-      ),
-    [range, filterQuery, offset, category],
-  );
+  const path = `/api/usage/identities?${period}&limit=100&offset=${offset}&identity_type=${category}`;
   const users = useRemote<{ items: UserUsage[]; limit: number; offset: number; has_more: boolean }>(
     path,
   );
   return (
     <Panel className="table-panel">
       <SectionHeading
-        title={category === "human" ? "People" : category === "agent" ? "Bots" : "Applications"}
-        detail="Ranked by spend in your authorized team scope"
+        title="Spend by identity"
+        detail="Ranked by spend. Select a row for model and session details."
         action={
           users.data &&
-          users.data.items.length > 0 && (
+          (users.data.has_more || offset > 0) && (
             <span className="table-total">
               Showing {users.data.offset + 1}–{users.data.offset + users.data.items.length}
             </span>
           )
         }
       />
-      <div className="identity-tabs" role="tablist" aria-label="Team identity category">
+      <div className="identity-tabs" role="tablist" aria-label="Identity category">
         {(
           [
-            ["human", "People"],
-            ["agent", "Bots"],
-            ["application", "Applications"],
+            ["human", "People", summary?.user_count],
+            ["agent", "Bots", summary?.agent_count],
+            ["application", "Applications", summary?.application_count],
           ] as const
-        ).map(([value, label]) => (
+        ).map(([value, label, count]) => (
           <button
             key={value}
             role="tab"
+            aria-label={label}
             aria-selected={category === value}
             className={category === value ? "is-active" : ""}
-            onClick={() => {
-              setCategory(value);
-              setOffset(0);
-            }}
+            onClick={() => onChange(value)}
           >
-            {label}
+            {label} {count !== undefined && <span>{formatCount(count)}</span>}
           </button>
         ))}
       </div>
@@ -859,7 +930,7 @@ function TeamUsage({
         <ErrorBlock message={users.error} onRetry={users.refresh} />
       ) : users.data?.items.length ? (
         <div className="table-scroll">
-          <table>
+          <table className="identity-table">
             <thead>
               <tr>
                 <th>Identity</th>
@@ -871,30 +942,31 @@ function TeamUsage({
             </thead>
             <tbody>
               {users.data.items.map((item) => (
-                <tr key={`${item.identity_type}:${item.identity}`}>
+                <tr className="identity-row" key={`${item.identity_type}:${item.identity}`}>
                   <td>
-                    <span className="person-cell">
+                    <Link
+                      className="person-cell identity-link"
+                      aria-label={`View spend breakdown for ${item.name || item.email || item.identity}`}
+                      to={`/usage/sessions?${period}&${new URLSearchParams({ identity_type: item.identity_type, identity: item.identity })}`}
+                    >
                       <span className="avatar avatar--small">
                         {(item.name || item.email || item.identity).slice(0, 1).toUpperCase() ||
                           "I"}
                       </span>
                       <span>
                         <strong>
-                          <Link
-                            aria-label={`View spend sessions for ${item.name || item.email || item.identity}`}
-                            to={`/usage/sessions?identity_type=${encodeURIComponent(item.identity_type)}&identity=${encodeURIComponent(item.identity)}`}
-                          >
-                            {item.name || item.email || item.identity}
-                          </Link>
+                          {item.name || item.email || item.identity} <ArrowUpRight size={13} />
                         </strong>
                         <small>{item.email || item.identity}</small>
                       </span>
-                    </span>
+                    </Link>
                   </td>
                   <td>{item.identity_type === "human" ? "Person" : item.identity_type}</td>
-                  <td>{formatCount(item.event_count)}</td>
-                  <td>{formatCount(item.input_tokens + item.output_tokens)}</td>
-                  <td className="table-amount">{formatMinor(item.spent_minor, currency)}</td>
+                  <td data-label="Requests">{formatCount(item.event_count)}</td>
+                  <td data-label="Tokens">{formatCount(item.input_tokens + item.output_tokens)}</td>
+                  <td data-label="Spend" className="table-amount">
+                    {formatMinor(item.spent_minor, currency)}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -907,7 +979,7 @@ function TeamUsage({
           Icon={Bot}
         />
       )}
-      {users.data && users.data.items.length > 0 && (
+      {users.data && (users.data.has_more || offset > 0) && (
         <div className="admin-page-controls">
           <span>
             Ranked by spend · {users.data.has_more ? "More results available" : "End of results"}
@@ -979,7 +1051,7 @@ export function RequestsPage() {
     <>
       <PageHeading
         title="My requests"
-        description="Ask for more room and follow each request from submission to decision."
+        description="Request a change to your personal budget and track the decision."
       />
       <section className="request-layout">
         <Panel className="request-form-panel">
@@ -1083,9 +1155,8 @@ export function RequestsPage() {
 export function ApprovalsPage() {
   const user = useSession()!;
   const pending = useRemote<BudgetRequest[]>("/api/budget-requests/pending");
-  const all = useRemote<BudgetRequest[]>(
-    user.role === "admin" ? "/api/budget-requests/all" : "/api/budget-requests/pending",
-  );
+  const all = useRemote<BudgetRequest[]>(user.role === "admin" ? "/api/budget-requests/all" : "");
+  const decisions = all.data?.filter((request) => request.status !== "pending");
   const currencyData = useRemote<Budget>("/api/budget");
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1113,7 +1184,11 @@ export function ApprovalsPage() {
     <RoleGuard allow={["manager", "admin"]}>
       <PageHeading
         title="Approvals"
-        description="Review budget requests from people in your scope."
+        description={
+          user.role === "admin"
+            ? "Review budget requests across the organization."
+            : "Review budget requests from people in your team."
+        }
       />
       {notice && (
         <div className="notice-banner">
@@ -1132,7 +1207,7 @@ export function ApprovalsPage() {
           <ErrorBlock message={pending.error} onRetry={pending.refresh} />
         ) : pending.data?.length ? (
           <ApprovalTable
-            requests={pending.data}
+            requests={pending.data.map((request) => ({ ...request, status: "pending" }))}
             currency={currency}
             busy={busy}
             onDecide={decide}
@@ -1148,16 +1223,16 @@ export function ApprovalsPage() {
       {user.role === "admin" && (
         <Panel className="table-panel">
           <SectionHeading
-            title="All requests"
-            detail="Recent request decisions across the organization"
+            title="Decision history"
+            detail="Recent approvals and rejections across the organization"
           />
           {all.loading ? (
             <LoadingBlock label="Loading all requests…" />
           ) : all.error ? (
             <ErrorBlock message={all.error} onRetry={all.refresh} />
-          ) : all.data?.length ? (
+          ) : decisions?.length ? (
             <ApprovalTable
-              requests={all.data}
+              requests={decisions}
               currency={currency}
               busy={busy}
               onDecide={decide}
@@ -1165,8 +1240,8 @@ export function ApprovalsPage() {
             />
           ) : (
             <EmptyBlock
-              title="No requests yet"
-              detail="Submitted requests will appear here."
+              title="No decisions yet"
+              detail="Approved and rejected requests will appear here."
               Icon={ClipboardList}
             />
           )}
@@ -1386,7 +1461,7 @@ function AdminSection({ section }: { section: "home" | "users" | "groups" | "wor
   const [newWorkloadType, setNewWorkloadType] = useState<"agent" | "application">("agent");
   const [newWorkloadGroup, setNewWorkloadGroup] = useState("");
   const [newWorkloadOwner, setNewWorkloadOwner] = useState("");
-  const [newWorkloadBudget, setNewWorkloadBudget] = useState("0");
+  const [newWorkloadBudget, setNewWorkloadBudget] = useState("");
   const [workloadBudgetDrafts, setWorkloadBudgetDrafts] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -1540,6 +1615,7 @@ function AdminSection({ section }: { section: "home" | "users" | "groups" | "wor
     setNewWorkloadIdentity("");
     setNewWorkloadName("");
     setNewWorkloadOwner("");
+    setNewWorkloadBudget("");
   }
 
   async function updateWorkload(workload: WorkloadIdentity, update: Partial<WorkloadIdentity>) {
@@ -1677,88 +1753,93 @@ function AdminSection({ section }: { section: "home" | "users" | "groups" | "wor
 
       {section === "workloads" && (
         <Panel className="admin-create-panel">
-          <SectionHeading
-            title="Register an agent or application"
-            detail="Workload identities use stable gateway IDs and have independent budgets and reporting."
-          />
-          <form className="inline-form" onSubmit={createWorkload}>
-            <label>
-              Identity ID
-              <input
-                value={newWorkloadIdentity}
-                onChange={(event) => setNewWorkloadIdentity(event.target.value)}
-                placeholder="prod/assistant-agent"
-                required
-              />
-            </label>
-            <label>
-              Display name
-              <input
-                value={newWorkloadName}
-                onChange={(event) => setNewWorkloadName(event.target.value)}
-                placeholder="Support assistant"
-                required
-              />
-            </label>
-            <label>
-              Type
-              <select
-                value={newWorkloadType}
-                onChange={(event) =>
-                  setNewWorkloadType(event.target.value as "agent" | "application")
-                }
+          <details className="register-workload">
+            <summary>
+              <h2>Register an agent or application</h2>
+            </summary>
+            <p>
+              Leave the budget blank for no budget. Budget checks will deny requests until you set a
+              positive limit.
+            </p>
+            <form className="inline-form" onSubmit={createWorkload}>
+              <label>
+                Identity ID
+                <input
+                  value={newWorkloadIdentity}
+                  onChange={(event) => setNewWorkloadIdentity(event.target.value)}
+                  placeholder="prod/assistant-agent"
+                  required
+                />
+              </label>
+              <label>
+                Display name
+                <input
+                  value={newWorkloadName}
+                  onChange={(event) => setNewWorkloadName(event.target.value)}
+                  placeholder="Support assistant"
+                  required
+                />
+              </label>
+              <label>
+                Type
+                <select
+                  value={newWorkloadType}
+                  onChange={(event) =>
+                    setNewWorkloadType(event.target.value as "agent" | "application")
+                  }
+                >
+                  <option value="agent">Agent</option>
+                  <option value="application">Application</option>
+                </select>
+              </label>
+              <label>
+                Group
+                <select
+                  value={newWorkloadGroup}
+                  onChange={(event) => setNewWorkloadGroup(event.target.value)}
+                >
+                  <option value="">No group</option>
+                  {(groups.data ?? []).map((group) => (
+                    <option key={group.id} value={group.id}>
+                      {group.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Owner
+                <select
+                  value={newWorkloadOwner}
+                  onChange={(event) => setNewWorkloadOwner(event.target.value)}
+                >
+                  <option value="">No owner</option>
+                  {(users.data ?? []).map((person) => (
+                    <option key={person.subject} value={person.subject}>
+                      {person.display_name || person.email || person.subject}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Monthly budget ({currency})
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="No budget"
+                  value={newWorkloadBudget}
+                  onChange={(event) => setNewWorkloadBudget(event.target.value)}
+                />
+              </label>
+              <button
+                className="button button--primary"
+                type="submit"
+                disabled={busy === `workload-${newWorkloadIdentity}`}
               >
-                <option value="agent">Agent</option>
-                <option value="application">Application</option>
-              </select>
-            </label>
-            <label>
-              Group
-              <select
-                value={newWorkloadGroup}
-                onChange={(event) => setNewWorkloadGroup(event.target.value)}
-              >
-                <option value="">No group</option>
-                {(groups.data ?? []).map((group) => (
-                  <option key={group.id} value={group.id}>
-                    {group.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Owner
-              <select
-                value={newWorkloadOwner}
-                onChange={(event) => setNewWorkloadOwner(event.target.value)}
-              >
-                <option value="">No owner</option>
-                {(users.data ?? []).map((person) => (
-                  <option key={person.subject} value={person.subject}>
-                    {person.display_name || person.email || person.subject}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Monthly budget
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={newWorkloadBudget}
-                onChange={(event) => setNewWorkloadBudget(event.target.value)}
-                required
-              />
-            </label>
-            <button
-              className="button button--primary"
-              type="submit"
-              disabled={busy === `workload-${newWorkloadIdentity}`}
-            >
-              <Plus size={16} /> Register identity
-            </button>
-          </form>
+                <Plus size={16} /> Register identity
+              </button>
+            </form>
+          </details>
         </Panel>
       )}
 
@@ -1863,7 +1944,7 @@ function AdminSection({ section }: { section: "home" | "users" | "groups" | "wor
             detail={
               workloads.loading
                 ? "Loading workload identities…"
-                : `${(workloads.data?.total ?? 0).toLocaleString()} workload identities`
+                : `${(workloads.data?.total ?? 0).toLocaleString()} ${workloads.data?.total === 1 ? "workload identity" : "workload identities"}`
             }
           />
           {workloads.loading ? (
@@ -1887,12 +1968,12 @@ function AdminSection({ section }: { section: "home" | "users" | "groups" | "wor
               </label>
               {visibleWorkloads.length ? (
                 <div className="table-scroll">
-                  <table>
+                  <table className="workload-table">
                     <thead>
                       <tr>
                         <th>Identity</th>
                         <th>Type</th>
-                        <th>Monthly budget</th>
+                        <th>Monthly budget ({currency})</th>
                         <th>Owner</th>
                         <th>Group</th>
                         <th>Status</th>
@@ -1907,21 +1988,32 @@ function AdminSection({ section }: { section: "home" | "users" | "groups" | "wor
                             <small>{workload.identity}</small>
                           </td>
                           <td>{workload.identity_type}</td>
-                          <td>
+                          <td data-label={`Monthly budget (${currency})`}>
                             <label
-                              className="sr-only"
+                              className="workload-budget"
                               htmlFor={`workload-budget-${workload.identity}`}
                             >
-                              Monthly budget for {workload.name}
+                              {workload.baseline_minor === 0 && (
+                                <span>
+                                  {workload.identity_type === "application"
+                                    ? "No budget for this app"
+                                    : "No budget for this agent"}
+                                </span>
+                              )}
                             </label>
                             <input
+                              aria-label={`Monthly budget for ${workload.name}`}
+                              className="budget-input"
+                              placeholder={`Set budget (${currency})`}
                               id={`workload-budget-${workload.identity}`}
                               type="number"
                               min="0"
                               step="0.01"
                               value={
                                 workloadBudgetDrafts[workload.identity] ??
-                                (workload.baseline_minor / 100).toFixed(2)
+                                (workload.baseline_minor
+                                  ? (workload.baseline_minor / 100).toFixed(2)
+                                  : "")
                               }
                               onChange={(event) =>
                                 setWorkloadBudgetDrafts((drafts) => ({
@@ -1930,20 +2022,27 @@ function AdminSection({ section }: { section: "home" | "users" | "groups" | "wor
                                 }))
                               }
                               onBlur={() => {
-                                const amount = Math.round(
-                                  Number(workloadBudgetDrafts[workload.identity]) * 100,
-                                );
+                                const draft = workloadBudgetDrafts[workload.identity];
+                                if (draft === undefined) return;
+                                const amount = Math.round(Number(draft) * 100);
                                 if (
-                                  workloadBudgetDrafts[workload.identity] !== undefined &&
+                                  draft.trim() &&
                                   Number.isFinite(amount) &&
                                   amount >= 0 &&
                                   amount !== workload.baseline_minor
-                                )
+                                ) {
                                   void updateWorkload(workload, { baseline_minor: amount });
+                                } else {
+                                  setWorkloadBudgetDrafts((drafts) => {
+                                    const next = { ...drafts };
+                                    delete next[workload.identity];
+                                    return next;
+                                  });
+                                }
                               }}
                             />
                           </td>
-                          <td>
+                          <td data-label="Owner">
                             <select
                               aria-label={`Owner for ${workload.name}`}
                               value={workload.owner_subject ?? ""}
@@ -1961,7 +2060,7 @@ function AdminSection({ section }: { section: "home" | "users" | "groups" | "wor
                               ))}
                             </select>
                           </td>
-                          <td>
+                          <td data-label="Group">
                             <select
                               aria-label={`Group for ${workload.name}`}
                               value={workload.group_id ?? ""}
@@ -2194,7 +2293,7 @@ function BudgetCard({
     : new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
   const dayOfMonth = Math.min(new Date().getDate(), daysInMonth);
   const projected =
-    budget && dayOfMonth > 0 ? Math.round((budget.user_spent_minor / dayOfMonth) * daysInMonth) : 0;
+    budget && dayOfMonth > 0 ? (budget.user_spent_minor / dayOfMonth) * daysInMonth : 0;
   const projectedPercent = budget?.user_limit_minor
     ? Math.round((projected / budget.user_limit_minor) * 100)
     : 0;
@@ -2239,20 +2338,6 @@ function BudgetCard({
             <strong>{formatMinor(projected, currency)}</strong>
             <small>{projectedPercent}% of budget at current pace</small>
           </div>
-          {budget?.group_limit_minor !== null && budget?.group_limit_minor !== undefined && (
-            <div className="group-budget">
-              <div>
-                <span className="group-budget-icon">
-                  <Users size={14} />
-                </span>
-                <span>Shared group cap</span>
-              </div>
-              <strong>
-                {formatMinor(budget.group_spent_minor ?? 0, currency)}{" "}
-                <small>/ {formatMinor(budget.group_limit_minor, currency)}</small>
-              </strong>
-            </div>
-          )}
         </>
       )}
     </Panel>
@@ -2325,17 +2410,17 @@ function RangeSelect({
   value,
   onChange,
 }: {
-  value: RangeDays;
-  onChange: (value: RangeDays) => void;
+  value: UsagePeriod;
+  onChange: (value: UsagePeriod) => void;
 }) {
   return (
     <label className="range-select">
       <CalendarDays size={15} />
       <span className="sr-only">Date range</span>
-      <select value={value} onChange={(event) => onChange(Number(event.target.value) as RangeDays)}>
+      <select value={value} onChange={(event) => onChange(usagePeriod(event.target.value))}>
         {rangeOptions.map((option) => (
           <option key={option} value={option}>
-            {option} days
+            {option === "month" ? "Month to date" : `${option} days`}
           </option>
         ))}
       </select>
@@ -2428,7 +2513,7 @@ function BudgetTrajectory({
     const currentSpend = monthDays[today - 1]?.total ?? 0;
     return monthDays.map((item, index) => ({
       ...item,
-      projection: index + 1 >= today ? Math.round((currentSpend / today) * (index + 1)) : null,
+      projection: index + 1 >= today ? (currentSpend / today) * (index + 1) : null,
       budget: limit,
     }));
   }, [data, limit, month]);
@@ -2511,7 +2596,7 @@ function HarnessBreakdown({
   loading: boolean;
   error: string | null;
 }) {
-  const max = Math.max(1, ...items.map((item) => item.spent_minor));
+  const max = Math.max(0, ...items.map((item) => item.spent_minor)) || 1;
   return (
     <Panel className="harness-panel">
       <SectionHeading
@@ -3089,19 +3174,14 @@ function RoleBadge({ role }: { role: string }) {
 }
 
 function aggregateDays(
-  rows: UsageBucket[],
+  rows: DailyUsage[],
 ): { date: string; spent_minor: number; input_tokens: number; output_tokens: number }[] {
   const totals = new Map<
     string,
     { date: string; spent_minor: number; input_tokens: number; output_tokens: number }
   >();
   for (const row of rows) {
-    const date = new Intl.DateTimeFormat("en-CA", {
-      timeZone: getDisplayTimezone() ?? "UTC",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date(row.bucket));
+    const date = row.day;
     const current = totals.get(date) ?? { date, spent_minor: 0, input_tokens: 0, output_tokens: 0 };
     current.spent_minor += row.spent_minor;
     current.input_tokens += row.input_tokens;

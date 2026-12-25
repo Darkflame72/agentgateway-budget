@@ -16,12 +16,14 @@ pub fn router() -> Router {
         .route("/", get(index))
         .route("/overview", get(index))
         .route("/usage", get(index))
+        .route("/usage/sessions", get(index))
         .route("/team-usage", get(index))
         .route("/requests", get(index))
         .route("/approvals", get(index))
         .route("/allocations", get(index))
         .route("/admin", get(index))
         .route("/admin/users", get(index))
+        .route("/admin/attribution", get(index))
         .route("/admin/groups", get(index))
         .route("/admin/workloads", get(index))
         .route("/admin/audit", get(index))
@@ -87,8 +89,10 @@ mod tests {
             ("/assets/app.js", "text/javascript", "createRoot"),
             ("/assets/chunk-pages.js", "text/javascript", "OverviewPage"),
             ("/usage", "text/html", "Agentgateway budgets"),
+            ("/usage/sessions", "text/html", "Agentgateway budgets"),
             ("/requests", "text/html", "Agentgateway budgets"),
             ("/admin/users", "text/html", "Agentgateway budgets"),
+            ("/admin/attribution", "text/html", "Agentgateway budgets"),
             ("/admin/groups", "text/html", "Agentgateway budgets"),
             ("/admin/workloads", "text/html", "Agentgateway budgets"),
         ] {
