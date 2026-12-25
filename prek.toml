@@ -12,4 +12,5 @@ hooks = [
 repo = "local"
 hooks = [
   { id = "cargo-fmt", name = "cargo fmt", language = "system", entry = "cargo fmt --all -- --check", types = ["rust"], pass_filenames = false },
+  { id = "ui-format", name = "frontend format", language = "system", entry = "pnpm --dir crates/agentgateway-budget-ui/frontend run format:check", files = "^crates/agentgateway-budget-ui/frontend/src/.*\\.(ts|tsx)$", pass_filenames = false },
 ]
