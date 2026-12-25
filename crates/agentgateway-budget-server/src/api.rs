@@ -141,13 +141,12 @@ pub(crate) async fn budget(
         let row = sqlx::query("SELECT g.monthly_cap_minor, COALESCE(sum(u.cost_minor),0)::FLOAT8 AS spent \
              FROM groups g LEFT JOIN usage_events u ON u.group_id=g.id AND u.month_key=$2 WHERE g.id=$1 GROUP BY g.id")
             .bind(group_id).bind(month).fetch_optional(&state.db).await?;
-        match row {
-            Some(r) => Some((
+        row.map(|r| {
+            (
                 r.get::<i64, _>("monthly_cap_minor"),
                 r.get::<f64, _>("spent"),
-            )),
-            None => None,
-        }
+            )
+        })
     } else {
         None
     };
