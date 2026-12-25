@@ -1,6 +1,6 @@
 use crate::api::usage::{
-    __path_gateway_usage, __path_usage_models, __path_usage_summary, __path_usage_timeseries,
-    __path_usage_users, __path_user_usage, __path_workload_identity_usage,
+    __path_gateway_usage, __path_usage_models, __path_usage_sessions, __path_usage_summary,
+    __path_usage_timeseries, __path_usage_users, __path_user_usage, __path_workload_identity_usage,
 };
 use crate::{api::*, models::*, oauth};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
@@ -12,7 +12,7 @@ use utoipa::{Modify, OpenApi};
         me, budget, submit_request, my_requests, pending_requests, all_requests,
         decide_request, create_group, set_cap, team_allocations, set_team_allocation, add_member, set_manager, list_groups,
         list_users, list_workload_identities, create_workload_identity, update_workload_identity,
-        usage_summary, usage_models, usage_timeseries, usage_users, user_usage, workload_identity_usage,
+        usage_summary, usage_models, usage_timeseries, usage_sessions, usage_users, user_usage, workload_identity_usage,
         gateway_authorize, gateway_usage, audit_events,
         oauth::list_clients, oauth::create_client, oauth::rotate_client, oauth::revoke_client, oauth::token,
     ),

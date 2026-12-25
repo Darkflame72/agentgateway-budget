@@ -94,6 +94,8 @@ For agentgateway Kubernetes deployments, configure global rate limiting to call 
 
 `cost_minor` is the sender-reported cost for this request in the configured currency's minor units. The service does not calculate provider prices from token counts. Token and cache counts describe usage; they are not a measure of business value. This endpoint currently captures request-level cost and usage only, not all costs that make up fully burdened Total Cost of AI, task completion, or outcomes.
 
+Agentgateway OTLP receivers accept authenticated OTLP/HTTP JSON and protobuf at `/otlp/v1/logs` and `/otlp/v1/traces`. GenAI log records are durably recorded as receipts, including missing/invalid-cost and failed-attribution outcomes. OTel span attributes named `session.id` are keyed by `traceId` and joined to usage records even when trace and log batches arrive in either order. Configure the harness instrumentation to emit the OTel session semantic convention on spans associated with the GenAI request.
+
 Usage reporting is split into purpose-specific endpoints. All accept optional RFC 3339 `start` and `end` timestamps, default to the last 30 days, and cap ranges at 366 days (31 days for hourly time series). Spend values use the configured currency's minor units.
 
 - `GET /api/usage/summary` returns total spend, event count, human user count, workload identity count (split into agents and applications), harness/model counts, and token totals for the caller's scope. Accepts optional `harness`, `provider`, and `model` filters.
@@ -102,6 +104,8 @@ Usage reporting is split into purpose-specific endpoints. All accept optional RF
 - `GET /api/users/{subject}/usage` returns a human's daily spend and token counts grouped by harness, provider, and model. Members can request only themselves, managers only people in their group, and admins can request any person.
 - `GET /api/workload-identities/{identity}/usage` returns daily usage for one agent or application. Managers can request identities in their group; admins can request any workload.
 - `GET /api/usage/identities` ranks people, agents, and applications by spend with `limit` (default 50, maximum 200) and `offset` (maximum 10,000), plus optional `identity_type=human|agent|application`, `harness`, `provider`, and `model` filters. The legacy `/api/usage/users` route returns the same typed identity records.
+- `GET /api/usage/sessions?identity_type=...&identity=...` groups attributed usage by OTel session identifier for one identity. Members can request only themselves, managers only identities in their group, and admins any identity. Records without a session identifier are grouped under `session_id: null`.
+- Admin-only `GET /api/admin/usage-attribution` reports gateway GenAI OTLP receipt counts by outcome and lists the latest non-attributed records with event, trace, and session identifiers.
 
 The summary and time-series endpoints are scoped to the caller: members see themselves, managers see their group, and admins see the whole organization. The user ranking follows the same scope.
 

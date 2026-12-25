@@ -1,7 +1,7 @@
 pub(crate) mod usage;
 pub(crate) use usage::{
-    gateway_usage, usage_models, usage_summary, usage_timeseries, usage_users, user_usage,
-    workload_identity_usage,
+    gateway_usage, usage_models, usage_sessions, usage_summary, usage_timeseries, usage_users,
+    user_usage, workload_identity_usage,
 };
 
 use crate::{

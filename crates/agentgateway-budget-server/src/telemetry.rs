@@ -34,6 +34,7 @@ pub(crate) struct Metrics {
     pub(crate) cached_input_tokens: Counter<u64>,
     pub(crate) cache_write_input_tokens: Counter<u64>,
     pub(crate) budget_requests: Counter<u64>,
+    pub(crate) usage_receipt_updates: Counter<u64>,
 }
 
 impl Metrics {
@@ -77,6 +78,10 @@ impl Metrics {
             budget_requests: meter
                 .u64_counter("budget.requests")
                 .with_description("Budget requests submitted or decided")
+                .build(),
+            usage_receipt_updates: meter
+                .u64_counter("budget.usage.receipt_updates")
+                .with_description("Gateway GenAI OTLP receipt state updates")
                 .build(),
         }
     }

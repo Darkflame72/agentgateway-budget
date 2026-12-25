@@ -121,6 +121,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             "/api/workload-identities/{identity}",
             put(update_workload_identity),
         )
+        .route(
+            "/api/admin/usage-attribution",
+            get(otel_ingest::usage_attribution_health),
+        )
+        .route("/api/usage/sessions", get(usage_sessions))
         .route("/api/usage/summary", get(usage_summary))
         .route("/api/usage/models", get(usage_models))
         .route("/api/usage/timeseries", get(usage_timeseries))
@@ -142,6 +147,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .route("/gateway/authorize", post(gateway_authorize))
         .route("/gateway/usage", post(gateway_usage))
         .route("/otlp/v1/logs", post(otel_ingest::otlp_logs))
+        .route("/otlp/v1/traces", post(otel_ingest::otlp_traces))
         .with_state(app_state.clone())
         .merge(agentgateway_budget_ui::router())
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))

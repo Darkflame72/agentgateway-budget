@@ -1,7 +1,9 @@
 use super::*;
 use crate::{
     auth::ensure_gateway_user,
-    models::{UsageEvent, UsageModelsQuery, UsageRangeQuery, UsageTimeseriesQuery},
+    models::{
+        UsageEvent, UsageModelsQuery, UsageRangeQuery, UsageSessionsQuery, UsageTimeseriesQuery,
+    },
 };
 use rust_decimal::Decimal;
 use std::str::FromStr;
@@ -427,6 +429,61 @@ fn usage_window(
         ));
     }
     Ok((start, end))
+}
+
+#[utoipa::path(get, path = "/api/usage/sessions", tag = "budgets", params(UsageSessionsQuery), responses((status = 200, description = "Spend grouped by OTel session for one authorized identity")), security(("sessionCookie" = []), ("apiBearer" = [])))]
+pub(crate) async fn usage_sessions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<UsageSessionsQuery>,
+) -> ApiResult<Json<Value>> {
+    let actor = current_user(&state, &headers).await?;
+    require_role(&actor, &["member", "manager", "admin"])?;
+    if !["human", "agent", "application"].contains(&query.identity_type.as_str())
+        || query.identity.trim().is_empty()
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "valid identity_type and identity required".into(),
+        ));
+    }
+    if actor.role == "member" && (query.identity_type != "human" || query.identity != actor.subject)
+    {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "usage is outside your scope".into(),
+        ));
+    }
+    let target_group: Option<Uuid> = sqlx::query_scalar(
+        "SELECT group_id FROM budget_identities WHERE identity_type=$1 AND identity=$2",
+    )
+    .bind(&query.identity_type)
+    .bind(&query.identity)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "identity not found".into()))?;
+    if actor.role == "manager" && actor.group_id != target_group {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "usage is outside your group".into(),
+        ));
+    }
+    let (start, end) = usage_window(query.start, query.end, 366)?;
+    let rows = sqlx::query("SELECT session_id,count(*)::BIGINT AS event_count,sum(cost_minor)::BIGINT AS spent_minor,min(occurred_at) AS first_seen,max(occurred_at) AS last_seen,sum(input_tokens)::BIGINT AS input_tokens,sum(output_tokens)::BIGINT AS output_tokens FROM usage_events WHERE identity_type=$1 AND identity=$2 AND occurred_at >= $3 AND occurred_at <= $4 GROUP BY session_id ORDER BY max(occurred_at) DESC NULLS LAST")
+        .bind(&query.identity_type).bind(&query.identity).bind(start).bind(end).fetch_all(&state.db).await?;
+    Ok(Json(json!(
+        rows.into_iter()
+            .map(|row| json!({
+                "session_id": row.get::<Option<String>, _>("session_id"),
+                "event_count": row.get::<i64, _>("event_count"),
+                "spent_minor": row.get::<i64, _>("spent_minor"),
+                "first_seen": row.get::<DateTime<Utc>, _>("first_seen"),
+                "last_seen": row.get::<DateTime<Utc>, _>("last_seen"),
+                "input_tokens": row.get::<i64, _>("input_tokens"),
+                "output_tokens": row.get::<i64, _>("output_tokens")
+            }))
+            .collect::<Vec<_>>()
+    )))
 }
 
 #[utoipa::path(get, path = "/api/usage/summary", tag = "budgets", params(UsageRangeQuery), responses((status = 200, description = "Spend totals for the selected scope and time range")), security(("sessionCookie" = []), ("apiBearer" = [])))]
