@@ -783,6 +783,99 @@ export function UsageSessionsPage() {
         title="Spend breakdown"
         description={`${identityType === "human" ? "Person" : identityType === "agent" ? "Bot" : "Application"}: ${identity} · ${new Date(start).toLocaleDateString()} – ${new Date(end).toLocaleDateString()}`}
       />
+      <div className="metrics-grid usage-metrics">
+        <MetricCard
+          Icon={Banknote}
+          label="Account request cost"
+          value={
+            usage.data
+              ? formatMinor(
+                  models.reduce((sum, model) => sum + model.spent_minor, 0),
+                  currency,
+                )
+              : "—"
+          }
+          detail="Reported for investigation period"
+          loading={usage.loading}
+          error={usage.error}
+        />
+        <MetricCard
+          Icon={Activity}
+          label="Requests"
+          value={usage.data ? formatCount(personalTotals(usage.data).event_count) : "—"}
+          detail="Completed requests"
+          loading={usage.loading}
+          error={usage.error}
+        />
+        <MetricCard
+          Icon={Layers3}
+          label="Tokens"
+          value={
+            usage.data
+              ? formatCount(
+                  personalTotals(usage.data).input_tokens +
+                    personalTotals(usage.data).output_tokens,
+                )
+              : "—"
+          }
+          detail="Input and output"
+          loading={usage.loading}
+          error={usage.error}
+        />
+        <MetricCard
+          Icon={Bot}
+          label="Models used"
+          value={usage.data ? formatCount(models.length) : "—"}
+          detail="Distinct models"
+          loading={usage.loading}
+          error={usage.error}
+        />
+      </div>
+      <section className="content-grid analytics-grid">
+        <Panel className="trend-panel analytics-trend">
+          <SectionHeading
+            title="Daily account spend"
+            detail={`Request cost over the investigation period · ${currency}`}
+          />
+          {usage.loading ? (
+            <LoadingBlock label="Loading account trend…" />
+          ) : usage.error ? (
+            <ErrorBlock message={usage.error} onRetry={usage.refresh} />
+          ) : usage.data?.length ? (
+            <SpendArea data={aggregateDays(usage.data)} currency={currency} />
+          ) : (
+            <EmptyBlock title="No account usage" detail="No requests in this period." />
+          )}
+        </Panel>
+        <Panel className="mix-panel">
+          <SectionHeading title="Account cost by model" detail="Share of spend in this period" />
+          {usage.loading ? (
+            <LoadingBlock label="Loading model mix…" />
+          ) : usage.error ? (
+            <ErrorBlock message={usage.error} onRetry={usage.refresh} />
+          ) : models.length ? (
+            <ModelMix items={models} currency={currency} />
+          ) : (
+            <EmptyBlock
+              title="No models to show"
+              detail="Model mix appears after usage is recorded."
+              Icon={Bot}
+            />
+          )}
+        </Panel>
+      </section>
+      <HarnessBreakdown
+        items={[
+          ...(usage.data?.reduce(
+            (totals, row) =>
+              totals.set(row.harness, (totals.get(row.harness) ?? 0) + row.spent_minor),
+            new Map<string, number>(),
+          ) ?? []),
+        ].map(([harness, spent_minor]) => ({ harness, spent_minor }))}
+        currency={currency}
+        loading={usage.loading}
+        error={usage.error}
+      />
       <Panel className="table-panel">
         <SectionHeading
           title="Spend by model"
