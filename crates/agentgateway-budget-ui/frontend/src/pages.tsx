@@ -755,10 +755,11 @@ export function UsageSessionsPage() {
   const end = params.get("end") ?? defaults.end;
   const period = new URLSearchParams({ start, end });
   const query = new URLSearchParams({ identity_type: identityType, identity });
-  const directory = identityType === "human" ? "users" : "workload-identities";
-  const usage = useRemote<DailyUsage[]>(
-    `/api/${directory}/${encodeURIComponent(identity)}/usage?${period}`,
-  );
+  const usagePath =
+    identityType === "human"
+      ? `/api/users/${encodeURIComponent(identity)}/usage?${period}`
+      : `/api/workload-identities/usage?${new URLSearchParams({ identity, start, end })}`;
+  const usage = useRemote<DailyUsage[]>(usagePath);
   const models = aggregateModels(usage.data ?? []);
   const [selectedModel, setSelectedModel] = useState<{ provider: string; model: string } | null>(
     null,

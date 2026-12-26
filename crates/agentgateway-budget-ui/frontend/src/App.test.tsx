@@ -163,7 +163,7 @@ describe("workspace navigation", () => {
             limit: 100,
             has_more: false,
           });
-        if (url.pathname === "/api/workload-identities/agentgateway%2Fllm/usage")
+        if (url.pathname === "/api/workload-identities/usage")
           return response([
             {
               ...row,
@@ -199,7 +199,7 @@ describe("workspace navigation", () => {
     const list = requests.filter((url) => url.pathname === "/api/usage/identities").at(-1)!;
     const details = requests.filter(
       (url) =>
-        url.pathname.includes("agentgateway%2Fllm") || url.pathname === "/api/usage/sessions",
+        url.pathname === "/api/workload-identities/usage" || url.pathname === "/api/usage/sessions",
     );
     expect(details).toHaveLength(2);
     for (const url of details) {

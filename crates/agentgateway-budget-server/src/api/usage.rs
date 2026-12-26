@@ -824,10 +824,14 @@ pub(crate) async fn usage_users(
 #[utoipa::path(get, path = "/api/workload-identities/{identity}/usage", tag = "budgets", params(("identity" = String, Path, description = "Stable workload identity"), UsageRangeQuery), responses((status = 200, description = "Daily agent or application usage")), security(("sessionCookie" = []), ("apiBearer" = [])))]
 pub(crate) async fn workload_identity_usage(
     State(state): State<AppState>,
-    Path(identity): Path<String>,
+    identity_path: Option<Path<String>>,
     headers: HeaderMap,
     Query(query): Query<UsageRangeQuery>,
 ) -> ApiResult<Json<Vec<Value>>> {
+    let identity = query
+        .identity
+        .or_else(|| identity_path.map(|Path(identity)| identity))
+        .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "identity is required".into()))?;
     let actor = current_user(&state, &headers).await?;
     require_role(&actor, &["manager", "admin"])?;
     let target_group: Option<Uuid> =

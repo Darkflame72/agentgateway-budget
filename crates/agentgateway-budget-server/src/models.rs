@@ -152,6 +152,7 @@ pub(crate) struct UsageEvent {
 #[derive(Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct UsageRangeQuery {
+    pub(crate) identity: Option<String>,
     pub(crate) start: Option<DateTime<Utc>>,
     pub(crate) end: Option<DateTime<Utc>>,
     pub(crate) harness: Option<String>,

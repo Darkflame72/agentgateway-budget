@@ -135,6 +135,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             "/api/workload-identities/{identity}/usage",
             get(workload_identity_usage),
         )
+        .route(
+            "/api/workload-identities/usage",
+            get(workload_identity_usage),
+        )
         .route("/api/users/{subject}/usage", get(user_usage))
         .route("/api/groups/{id}/cap", put(set_cap))
         .route("/api/groups/{id}/allocations", get(team_allocations))
