@@ -3,6 +3,7 @@ export interface ApiError extends Error {
 }
 
 let displayTimezone: string | undefined;
+let authRedirectStarted = false;
 export function setDisplayTimezone(timezone?: string) {
   displayTimezone = timezone;
 }
@@ -20,6 +21,11 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     },
   });
 
+  if (response.status === 401 && !authRedirectStarted) {
+    authRedirectStarted = true;
+    window.location.assign("/auth/login");
+  }
+
   const data: unknown = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message =
@@ -28,7 +34,6 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
         : response.statusText || "Request failed";
     const error = new Error(message) as ApiError;
     error.status = response.status;
-    if (response.status === 401) window.location.assign("/auth/login");
     throw error;
   }
   return data as T;
